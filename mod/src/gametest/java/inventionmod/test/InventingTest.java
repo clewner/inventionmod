@@ -48,13 +48,36 @@ public class InventingTest implements FabricClientGameTest {
 			game.getServer().runCommand("kill @e[type=!player]");
 
 			testNormalRecipeHasNoButton(context, game.getServer(), game.getConnection());
+			testSeveralAtOnce(context, game.getServer(), game.getConnection());
 			testPaddle(context, game.getServer(), game.getConnection());
 			testRod(context, game.getServer(), game.getConnection());
 			testCrate(context, game.getServer(), game.getConnection());
 		}
 
+		// Leave the world while something is being invented.
 		try (TestSingleplayerContext game = savedWorld.open()) {
 			game.getConnection().waitForChunksRender();
+			openGrid(game.getServer(), game.getConnection(), Items.COBBLESTONE, NOTHING, Items.STICK);
+			context.waitForScreen(CraftingScreen.class);
+			context.waitTicks(10);
+			context.clickScreenButton("inventionmod.button.invent");
+			context.waitTicks(2);
+			check(!isButtonReady(context), "The recipe should be busy when the player leaves");
+			fillGrid(game.getServer(), game.getConnection(), NOTHING);
+			context.setScreen(() -> null);
+			context.waitTicks(2);
+		}
+
+		try (TestSingleplayerContext game = savedWorld.open()) {
+			game.getConnection().waitForChunksRender();
+			openGrid(game.getServer(), game.getConnection(), Items.COBBLESTONE, NOTHING, NOTHING, Items.STICK);
+			context.waitForScreen(CraftingScreen.class);
+			context.waitTicks(10);
+			check(isButtonReady(context), "The button must not stay busy after leaving the world");
+			fillGrid(game.getServer(), game.getConnection(), Items.COBBLESTONE, NOTHING, Items.STICK);
+			waitForResult(context, "Plank Paddle");
+			fillGrid(game.getServer(), game.getConnection(), NOTHING);
+			context.setScreen(() -> null);
 			context.waitTicks(20);
 			String name = game.getServer().computeOnServer(server ->
 					game.getConnection().getServerPlayer().getMainHandItem().getHoverName().getString());
@@ -68,6 +91,34 @@ public class InventingTest implements FabricClientGameTest {
 		context.waitForScreen(CraftingScreen.class);
 		context.waitTicks(20);
 		check(!isButtonVisible(context), "A normal recipe must not show the button");
+		context.setScreen(() -> null);
+		context.waitTicks(5);
+	}
+
+	/** The paddle, rod and crate each take the workshop a while, so all of them overlap here. */
+	private void testSeveralAtOnce(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
+		openGrid(server, connection, Items.COBBLESTONE, Items.STICK, Items.COBBLESTONE);
+		context.waitForScreen(CraftingScreen.class);
+		context.waitTicks(10);
+		check(isButtonReady(context), "The first recipe should be ready to invent");
+		context.clickScreenButton("inventionmod.button.invent");
+		context.waitTicks(2);
+		check(!isButtonReady(context), "The first recipe should be busy");
+
+		fillGrid(server, connection, Items.COBBLESTONE, Items.STRING);
+		context.waitTicks(10);
+		check(isButtonReady(context), "Another recipe should be ready while the first is being made");
+		context.takeScreenshot("invention_second_at_once");
+		context.clickScreenButton("inventionmod.button.invent");
+		context.waitTicks(2);
+
+		fillGrid(server, connection, Items.COBBLESTONE, Items.STICK, Items.COBBLESTONE);
+		context.waitTicks(8);
+		check(!isButtonReady(context), "The first recipe should still be busy");
+		waitForResult(context, "Plank Paddle");
+		fillGrid(server, connection, Items.COBBLESTONE, Items.STRING);
+		waitForResult(context, "Bobber Rod");
+		fillGrid(server, connection, NOTHING, NOTHING, NOTHING, NOTHING);
 		context.setScreen(() -> null);
 		context.waitTicks(5);
 	}
@@ -202,6 +253,11 @@ public class InventingTest implements FabricClientGameTest {
 				.anyMatch(widget -> widget.isVisible() && widget.getMessage().getString().startsWith("Invent")));
 	}
 
+	private static boolean isButtonReady(ClientGameTestContext context) {
+		return isButtonVisible(context) && context.computeOnClient(client -> Screens.getWidgets(client.gui.screen()).stream()
+				.anyMatch(widget -> widget.active && widget.getMessage().getString().equals("Invent!")));
+	}
+
 	private static List<? extends InventedEntity> bobbers(TestServerConnection connection) {
 		return InventedEntity.allIn(connection.getServerLevel());
 	}
@@ -217,9 +273,16 @@ public class InventingTest implements FabricClientGameTest {
 					return true;
 				}
 			}, Component.literal("Crafting")));
-			AbstractCraftingMenu menu = (AbstractCraftingMenu) player.containerMenu;
-			for (int slot = 0; slot < items.length; slot++) {
-				menu.getInputGridSlots().get(slot).set(new ItemStack(items[slot]));
+		});
+		fillGrid(server, connection, items);
+	}
+
+	private static void fillGrid(TestServerContext server, TestServerConnection connection, Item... items) {
+		server.runOnServer(minecraftServer -> {
+			AbstractCraftingMenu menu = (AbstractCraftingMenu) connection.getServerPlayer().containerMenu;
+			for (int slot = 0; slot < menu.getInputGridSlots().size(); slot++) {
+				Item item = slot < items.length ? items[slot] : NOTHING;
+				menu.getInputGridSlots().get(slot).set(new ItemStack(item));
 			}
 		});
 	}

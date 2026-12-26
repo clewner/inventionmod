@@ -1,5 +1,8 @@
 package inventionmod.client;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
@@ -12,6 +15,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.AbstractCraftingMenu;
 import net.minecraft.world.inventory.Slot;
 
+import inventionmod.invention.RecipeShape;
 import inventionmod.network.InventionPackets.InventRequest;
 
 /** The button that appears when the items in the crafting grid make nothing. */
@@ -20,7 +24,8 @@ public class InventButton {
 	/** The server needs a moment to answer after each change, so the button waits this long to avoid flickering. */
 	private static final int TICKS_BEFORE_SHOWING = 5;
 
-	private static boolean isWaiting;
+	/** The recipes that are being invented right now. Each one has its own place, so the player can start more. */
+	private static final Set<String> WAITING_RECIPES = new HashSet<>();
 
 	private final AbstractRecipeBookScreen<? extends AbstractCraftingMenu> screen;
 	private final int leftOffset;
@@ -48,8 +53,12 @@ public class InventButton {
 		});
 	}
 
-	public static void finishWaiting() {
-		isWaiting = false;
+	public static void finishWaiting(String recipeKey) {
+		WAITING_RECIPES.remove(recipeKey);
+	}
+
+	public static void stopWaiting() {
+		WAITING_RECIPES.clear();
 	}
 
 	private void addToScreen() {
@@ -60,8 +69,13 @@ public class InventButton {
 	}
 
 	private void askForInvention() {
-		isWaiting = true;
-		ClientPlayNetworking.send(new InventRequest(screen.getMenu().containerId));
+		String recipeKey = currentRecipeKey();
+		WAITING_RECIPES.add(recipeKey);
+		ClientPlayNetworking.send(new InventRequest(screen.getMenu().containerId, recipeKey));
+	}
+
+	private String currentRecipeKey() {
+		return RecipeShape.makeKey(screen.getMenu().craftSlots.asCraftInput());
 	}
 
 	private void countTicks() {
@@ -77,6 +91,7 @@ public class InventButton {
 	private void update() {
 		button.setPosition(screen.leftPos + leftOffset, screen.topPos + topOffset);
 		button.setVisible(makesNothing() && ticksWithoutResult >= TICKS_BEFORE_SHOWING);
+		boolean isWaiting = WAITING_RECIPES.contains(currentRecipeKey());
 		button.active = !isWaiting;
 		button.setMessage(Component.translatable(isWaiting ? "inventionmod.button.inventing" : "inventionmod.button.invent"));
 	}

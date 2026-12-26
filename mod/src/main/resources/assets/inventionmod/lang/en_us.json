@@ -6,7 +6,8 @@
 	"inventionmod.button.inventing": "Inventing...",
 	"inventionmod.button.tooltip": "Nothing is made like this yet. Press to invent what it makes, for everyone.",
 	"inventionmod.invented": "%s invented the %s! %s",
-	"inventionmod.failed": "The invention did not work out: %s",
+	"inventionmod.failed": "The invention with %s did not work out: %s",
+	"inventionmod.failed.busy": "You can wait for %s inventions at once.",
 	"inventionmod.failed.workshop": "The workshop cannot be reached.",
 	"inventionmod.failed.changed": "The items in the grid changed."
 }

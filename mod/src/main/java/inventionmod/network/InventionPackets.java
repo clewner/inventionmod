@@ -1,6 +1,7 @@
 package inventionmod.network;
 
 import com.google.gson.Gson;
+import io.netty.buffer.ByteBuf;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -13,6 +14,7 @@ import inventionmod.invention.Invention;
 /** The messages between a player's game and the game server. */
 public class InventionPackets {
 	private static final Gson GSON = new Gson();
+	private static final StreamCodec<ByteBuf, String> RECIPE_KEY = ByteBufCodecs.stringUtf8(2_000);
 
 	public static void register() {
 		PayloadTypeRegistry.serverboundPlay().register(InventRequest.TYPE, InventRequest.CODEC);
@@ -20,11 +22,14 @@ public class InventionPackets {
 		PayloadTypeRegistry.clientboundPlay().register(InventionInfo.TYPE, InventionInfo.CODEC);
 	}
 
-	/** The player pressed Invent. The server looks at the grid itself, so nothing else is needed. */
-	public record InventRequest(int containerId) implements CustomPacketPayload {
+	/** The player pressed Invent. The server looks at the grid itself, and only repeats the recipe key in its answer. */
+	public record InventRequest(int containerId, String recipeKey) implements CustomPacketPayload {
 		public static final Type<InventRequest> TYPE = new Type<>(InventionMod.id("invent_request"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, InventRequest> CODEC =
-				StreamCodec.composite(ByteBufCodecs.VAR_INT, InventRequest::containerId, InventRequest::new);
+				StreamCodec.composite(
+						ByteBufCodecs.VAR_INT, InventRequest::containerId,
+						RECIPE_KEY, InventRequest::recipeKey,
+						InventRequest::new);
 
 		@Override
 		public Type<InventRequest> type() {
@@ -32,11 +37,11 @@ public class InventionPackets {
 		}
 	}
 
-	/** The server is done with the player's request, whether it worked or not. */
-	public record InventAnswer(boolean hasWorked) implements CustomPacketPayload {
+	/** The server is done with this recipe, whether it worked or not. */
+	public record InventAnswer(String recipeKey) implements CustomPacketPayload {
 		public static final Type<InventAnswer> TYPE = new Type<>(InventionMod.id("invent_answer"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, InventAnswer> CODEC =
-				StreamCodec.composite(ByteBufCodecs.BOOL, InventAnswer::hasWorked, InventAnswer::new);
+				StreamCodec.composite(RECIPE_KEY, InventAnswer::recipeKey, InventAnswer::new);
 
 		@Override
 		public Type<InventAnswer> type() {

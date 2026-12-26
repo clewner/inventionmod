@@ -30,11 +30,11 @@ public class InventionModClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(InventionInfo.TYPE,
 				(info, context) -> InventionLibrary.CLIENT.add(info.read()));
 		ClientPlayNetworking.registerGlobalReceiver(InventAnswer.TYPE,
-				(answer, context) -> InventButton.finishWaiting());
+				(answer, context) -> InventButton.finishWaiting(answer.recipeKey()));
 		ClientPlayConnectionEvents.DISCONNECT.register((listener, client) -> client.execute(() -> {
 			InventionLibrary.CLIENT.clear();
 			InventionTextures.removeAll();
-			InventButton.finishWaiting();
+			InventButton.stopWaiting();
 		}));
 		InventButton.register();
 	}

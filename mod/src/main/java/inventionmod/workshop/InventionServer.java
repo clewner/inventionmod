@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
@@ -23,6 +24,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.AbstractCraftingMenu;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.RecipeType;
+import org.jspecify.annotations.Nullable;
 
 import inventionmod.InventionMod;
 import inventionmod.behavior.ScriptRunner;
@@ -39,13 +41,18 @@ public class InventionServer {
 	private static final int TICKS_BETWEEN_UPDATES = 20 * 20;
 	private static final int SECONDS_BETWEEN_QUESTIONS = 3;
 	private static final int MOST_QUESTIONS = 200;
+	private static final int MOST_REQUESTS_FOR_ONE_PLAYER = 10;
 	private static final String SAVED_FILE_NAME = "inventionmod-inventions.json";
 
 	private static WorkshopConnection workshop = new WorkshopConnection(new ModSettings().workshopAddress);
 	private static String bookId = "";
 	private static long lastChangeNumber;
 	private static boolean isUpdating;
-	private static final Set<UUID> WAITING_PLAYERS = new HashSet<>();
+	private static final Set<WaitingRequest> WAITING_REQUESTS = new HashSet<>();
+
+	/** One recipe that one player is waiting for. A player can wait for several at once. */
+	private record WaitingRequest(UUID playerId, String playerName, String recipeKey, String ingredientNames) {
+	}
 
 	private static class SavedInventions {
 		String workshopAddress = "";
@@ -58,7 +65,7 @@ public class InventionServer {
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
 			InventionLibrary.SERVER.clear();
 			ScriptRunner.clear();
-			WAITING_PLAYERS.clear();
+			WAITING_REQUESTS.clear();
 		});
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
 			if (server.getTickCount() % TICKS_BETWEEN_UPDATES == 1) {
@@ -71,7 +78,7 @@ public class InventionServer {
 			}
 		});
 		ServerPlayNetworking.registerGlobalReceiver(InventRequest.TYPE,
-				(request, context) -> handleRequest(context.player(), request.containerId()));
+				(request, context) -> handleRequest(context.player(), request));
 	}
 
 	private static void start(MinecraftServer server) {
@@ -141,66 +148,83 @@ public class InventionServer {
 		askForChanges(server);
 	}
 
-	private static void handleRequest(ServerPlayer player, int containerId) {
+	private static void handleRequest(ServerPlayer player, InventRequest request) {
 		MinecraftServer server = player.level().getServer();
-		boolean isSameMenu = player.containerMenu.containerId == containerId;
+		boolean isSameMenu = player.containerMenu.containerId == request.containerId();
 		if (!isSameMenu || !(player.containerMenu instanceof AbstractCraftingMenu menu)) {
-			ServerPlayNetworking.send(player, new InventAnswer(false));
+			ServerPlayNetworking.send(player, new InventAnswer(request.recipeKey()));
 			return;
 		}
 
 		CraftingInput input = menu.craftSlots.asCraftInput();
+		WaitingRequest waiting = new WaitingRequest(
+				player.getUUID(), player.getScoreboardName(), request.recipeKey(), listIngredients(input));
+		boolean isSameRecipe = RecipeShape.makeKey(input).equals(request.recipeKey());
 		boolean alreadyMakesSomething = server.getRecipeManager()
 				.getRecipeFor(RecipeType.CRAFTING, input, player.level()).isPresent();
-		if (input.isEmpty() || alreadyMakesSomething) {
-			fail(player, Component.translatable("inventionmod.failed.changed"));
+		if (input.isEmpty() || !isSameRecipe || alreadyMakesSomething) {
+			finish(server, waiting, Component.translatable("inventionmod.failed.changed"));
 			return;
 		}
-		if (!WAITING_PLAYERS.add(player.getUUID())) {
+		if (WAITING_REQUESTS.contains(waiting)) {
 			return;
 		}
-		askWorkshop(server, player.getUUID(), player.getScoreboardName(), RecipeShape.readRows(input), 1);
+		long requestCount = WAITING_REQUESTS.stream()
+				.filter(other -> other.playerId().equals(player.getUUID())).count();
+		if (requestCount >= MOST_REQUESTS_FOR_ONE_PLAYER) {
+			finish(server, waiting, Component.translatable("inventionmod.failed.busy", MOST_REQUESTS_FOR_ONE_PLAYER));
+			return;
+		}
+		WAITING_REQUESTS.add(waiting);
+		askWorkshop(server, waiting, RecipeShape.readRows(input), 1);
+	}
+
+	/** With several inventions at once, a message has to say which one it is about. */
+	private static String listIngredients(CraftingInput input) {
+		return input.items().stream()
+				.filter(stack -> !stack.isEmpty())
+				.map(stack -> stack.getHoverName().getString())
+				.distinct()
+				.collect(Collectors.joining(", "));
 	}
 
 	/** Asks again every few seconds, because inventing takes the workshop a minute or two. */
-	private static void askWorkshop(MinecraftServer server, UUID playerId, String playerName, List<List<String>> recipe, int questionNumber) {
+	private static void askWorkshop(MinecraftServer server, WaitingRequest waiting, List<List<String>> recipe, int questionNumber) {
 		workshop.requestInvention(recipe).whenCompleteAsync((answer, problem) -> {
+			// The world may have been closed in the meantime. The workshop still finishes the invention.
+			if (!WAITING_REQUESTS.contains(waiting) || !server.isRunning()) {
+				return;
+			}
 			if (problem != null || answer == null) {
 				InventionMod.LOGGER.warn("Could not reach the workshop", problem);
-				finish(server, playerId, Component.translatable("inventionmod.failed.workshop"));
+				finish(server, waiting, Component.translatable("inventionmod.failed.workshop"));
 			} else if (answer.status.equals("ready") && answer.invention != null) {
 				learn(server, answer.invention);
 				if (questionNumber > 1) {
 					Invention.Definition definition = answer.invention.definition;
 					server.getPlayerList().broadcastSystemMessage(Component.translatable(
-							"inventionmod.invented", playerName, definition.name, definition.description), false);
+							"inventionmod.invented", waiting.playerName(), definition.name, definition.description), false);
 				}
-				finish(server, playerId, null);
+				finish(server, waiting, null);
 			} else if (answer.status.equals("inventing") && questionNumber < MOST_QUESTIONS) {
 				CompletableFuture.delayedExecutor(SECONDS_BETWEEN_QUESTIONS, TimeUnit.SECONDS, server)
-						.execute(() -> askWorkshop(server, playerId, playerName, recipe, questionNumber + 1));
+						.execute(() -> askWorkshop(server, waiting, recipe, questionNumber + 1));
 			} else {
-				finish(server, playerId, Component.literal(answer.message));
+				finish(server, waiting, Component.literal(answer.message));
 			}
 		}, server);
 	}
 
-	private static void finish(MinecraftServer server, UUID playerId, Component problem) {
-		WAITING_PLAYERS.remove(playerId);
-		ServerPlayer player = server.getPlayerList().getPlayer(playerId);
+	private static void finish(MinecraftServer server, WaitingRequest waiting, @Nullable Component problem) {
+		WAITING_REQUESTS.remove(waiting);
+		ServerPlayer player = server.getPlayerList().getPlayer(waiting.playerId());
 		if (player == null) {
 			return;
 		}
-		if (problem == null) {
-			ServerPlayNetworking.send(player, new InventAnswer(true));
-		} else {
-			fail(player, problem);
+		ServerPlayNetworking.send(player, new InventAnswer(waiting.recipeKey()));
+		if (problem != null) {
+			player.sendSystemMessage(Component.translatable("inventionmod.failed", waiting.ingredientNames(), problem));
 		}
-	}
-
-	private static void fail(ServerPlayer player, Component problem) {
-		ServerPlayNetworking.send(player, new InventAnswer(false));
-		player.sendSystemMessage(Component.translatable("inventionmod.failed", problem));
 	}
 
 	private static Path savedFile() {
