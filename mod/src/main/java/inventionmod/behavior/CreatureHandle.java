@@ -3,7 +3,6 @@ package inventionmod.behavior;
 import java.util.List;
 
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffect;
@@ -23,16 +22,24 @@ import net.minecraft.world.phys.Vec3;
 
 import net.minecraft.core.Holder;
 
+import inventionmod.ModContent;
 import inventionmod.entity.InventedEntity;
+import inventionmod.item.InventionStacks;
+import inventionmod.player.KeyNames;
+import inventionmod.player.PlayerKeys;
 import inventionmod.script.ScriptArguments;
 import inventionmod.script.ScriptHandle;
 import inventionmod.script.ScriptPosition;
 import inventionmod.script.ScriptProblem;
+import inventionmod.window.WindowContent;
+import inventionmod.window.WindowSource;
+import inventionmod.window.Windows;
 
 /** Everything a script can do with a creature, a player or one of its own entities. */
 class CreatureHandle {
 	private static final double FASTEST_SPEED = 4;
 	private static final double FARTHEST_TELEPORT = 128;
+	private static final double FARTHEST_RIDER = 16;
 
 	private final Behavior behavior;
 	private final Entity entity;
@@ -79,6 +86,8 @@ class CreatureHandle {
 		handle.addValue("isOnGround", entity::onGround);
 		handle.addValue("isInWater", entity::isInWater);
 		handle.addValue("isSneaking", entity::isShiftKeyDown);
+		handle.addValue("vehicle", () -> entity.getVehicle() == null ? null : behavior.handleOf(entity.getVehicle()));
+		handle.addValue("riders", () -> entity.getPassengers().stream().map(behavior::handleOf).toList());
 	}
 
 	private void addMovement(ScriptHandle handle) {
@@ -153,12 +162,45 @@ class CreatureHandle {
 			inventedEntity.setTexture(arguments.text(0));
 			return null;
 		});
+		handle.addValue("driver", () -> {
+			LivingEntity driver = inventedEntity.getControllingPassenger();
+			return driver == null ? null : behavior.handleOf(driver);
+		});
+		handle.addValue("speed", () -> inventedEntity.getDeltaMovement().length() * 20);
+		handle.addFunction("setDrivePower", arguments -> {
+			inventedEntity.setDrivePower(arguments.number(0));
+			return null;
+		});
+		handle.addFunction("addRider", arguments -> {
+			Entity rider = behavior.findCreature(arguments, 0);
+			boolean isNear = rider != null && rider.distanceTo(inventedEntity) <= FARTHEST_RIDER;
+			// Nobody else can put a player on something.
+			boolean isWilling = !(rider instanceof Player player) || Windows.isClicking(player);
+			return isNear && isWilling && rider instanceof LivingEntity && rider.startRiding(inventedEntity);
+		});
+		handle.addFunction("ejectRiders", arguments -> {
+			inventedEntity.ejectPassengers();
+			return null;
+		});
 		handle.addFunction("lookAt", arguments -> {
 			inventedEntity.bodyMovement().lookAt(GameLookup.toVector(arguments.position(0)));
 			return null;
 		});
 		handle.addFunction("remove", arguments -> {
 			inventedEntity.discard();
+			return null;
+		});
+	}
+
+	private void addWindow(ScriptHandle handle, ServerPlayer player) {
+		WindowSource source = behavior.windowSource();
+		handle.addFunction("openWindow", arguments -> {
+			WindowContent content = WindowContent.read(behavior.script().writeJson(arguments.raw(0)));
+			return Windows.show(player, behavior.invention(), source, content);
+		});
+		handle.addFunction("isWindowOpen", arguments -> Windows.isShowing(player, source));
+		handle.addFunction("closeWindow", arguments -> {
+			Windows.close(player, source);
 			return null;
 		});
 	}
@@ -170,9 +212,17 @@ class CreatureHandle {
 			player.handleExtraItemsCreatedOnUse(new ItemStack(item, count));
 			return null;
 		});
+		handle.addFunction("giveInvention", arguments -> {
+			ItemStack stack = InventionStacks.create(behavior.invention(), arguments.integerBetween(0, 1, 64));
+			if (arguments.has(1)) {
+				stack.set(ModContent.INVENTION_DATA, ScriptData.readObject(arguments.raw(1)));
+			}
+			player.handleExtraItemsCreatedOnUse(stack);
+			return null;
+		});
 		handle.addFunction("showMessage", arguments -> {
 			String text = arguments.text(0);
-			player.sendOverlayMessage(Component.literal(text.substring(0, Math.min(text.length(), 200))));
+			player.sendOverlayMessage(KeyNames.fillIn(text.substring(0, Math.min(text.length(), 200))));
 			return null;
 		});
 		handle.addFunction("startCooldown", arguments -> {
@@ -188,6 +238,8 @@ class CreatureHandle {
 			player.giveExperiencePoints(arguments.integerBetween(0, 0, 1000));
 			return null;
 		});
+		handle.addFunction("isKeyDown", arguments -> PlayerKeys.isPressing(player, arguments.text(0)));
+		addWindow(handle, player);
 		new ScreenFunctions(behavior, player).addTo(handle);
 		handle.addFunction("lookingAtBlock", arguments -> lookingAtBlock(player, arguments));
 		handle.addFunction("lookingAtCreature", arguments -> lookingAtCreature(player, arguments));

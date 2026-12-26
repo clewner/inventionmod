@@ -16,6 +16,7 @@ import inventionmod.ModContent;
 import inventionmod.invention.InventionLibrary;
 import inventionmod.network.InventionPackets.InventAnswer;
 import inventionmod.network.InventionPackets.InventionInfo;
+import inventionmod.window.WindowPackets.WindowUpdate;
 
 public class InventionModClient implements ClientModInitializer {
 	@Override
@@ -39,10 +40,17 @@ public class InventionModClient implements ClientModInitializer {
 			InventionTextures.removeAll();
 			InventionQuestions.clear();
 			ScreenEffectDisplay.clear();
+			WorldVisuals.clear();
+			InventionKeys.clear();
 			InventingScreen.stopWaiting();
 		});
 		ScreenEffectDisplay.register();
+		WorldVisuals.register();
+		InventionKeys.register();
+		ClientPlayNetworking.registerGlobalReceiver(WindowUpdate.TYPE, (update, context) -> InventionWindowScreen.receive(update));
 		MenuScreens.register((WritableRegistry<MenuScreens.ScreenConstructor<?, ?>>) BuiltInClientRegistries.MENU_SCREEN,
 				ModContent.INVENTING_MENU, InventingScreen::new);
+		MenuScreens.register((WritableRegistry<MenuScreens.ScreenConstructor<?, ?>>) BuiltInClientRegistries.MENU_SCREEN,
+				ModContent.WINDOW_MENU, InventionWindowScreen::new);
 	}
 }

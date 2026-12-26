@@ -1,7 +1,8 @@
 # Invention Mod
 
-Put items that make nothing in the grid of an inventing table, pay for it, press **Invent!**, and an AI decides what they make. It writes the
-item's idea, art and behaviour. Everyone whose game uses the same workshop then gets the same thing from that recipe.
+Put at least two items that make nothing in the grid of an inventing table, pay for it, press **Invent!**, and an AI
+decides what they make. It writes the item's idea, art and behaviour. Everyone whose game uses the same workshop then
+gets the same thing from that recipe.
 
 There are two parts:
 
@@ -23,9 +24,10 @@ You need Python 3.10 or newer.
     python3 -m venv .venv
     .venv/bin/pip install -r requirements.txt
 
-To try the mod without AI and without cost, start the demo. It only knows six inventions: recipes with string make a
-fishing rod, with dirt a crate, with glass a scope, with a clock a totem that runs its own code, with gravel a stone
-whose code never ends, and everything else makes a paddle. Rotten flesh always fails.
+To try the mod without AI and without cost, start the demo. It only knows nine inventions: recipes with string make a
+fishing rod, with dirt a crate, with glass a scope, with a saddle a cart to drive, with a copper ingot a backpack with
+a window, with a lever a switchboard, with a clock a totem that runs its own code, with gravel a stone whose code never
+ends, and everything else makes a paddle. Rotten flesh always fails.
 
     .venv/bin/python demoWorkshop.py
 
@@ -53,8 +55,8 @@ change anything the server decides: how arrows, creatures, damage, blocks, weath
 searches Minecraft's own code and compiles its code before the invention is finished. Such an invention takes longer and
 costs more, because every lookup is another question to Claude.
 
-The code only runs in the game that runs the world. Other players' games never get it. What happens inside a player's
-own game, such as new keys and menus, is not something this code can change.
+The code only runs in the game that runs the world. Other players' games never get it. For what has to happen inside a
+player's own game, the mod has the built-in tools below, which the AI can switch on.
 
 These things protect you:
 
@@ -89,10 +91,25 @@ workshop and run this in the same folder. It cannot be undone:
 
     .venv/bin/python removeInvention.py "Copper Scope"
 
+## Driving, windows and keys
+
+- **Driving.** Players can sit on an invention and steer it on the ground, on water or in the air, with up to 6 seats.
+  It moves with W, A, S and D like a boat. In the air, jump goes up and sprint goes down. Sneak gets off, and hitting it
+  usually gives the item back.
+- **Windows.** An invention can open its own window with texts, buttons, meters, pictures and fields to type in. It can
+  also hold real items, like a backpack, a machine or a trunk.
+- **Three extra keys.** They are R, V and B, and you can change them in the controls settings under "Inventions". The
+  description of an invention says which one it uses.
+- **Pictures in the world.** Glowing beams, which everyone near sees, and outlines of creatures through walls, which only
+  the player with the item sees.
+
+Everyone who plays needs this version of the mod for these.
+
 ## Effects on the screen
 
-Inventions can zoom the view, put a picture over the screen (such as the inside of a scope), tint it, shake the camera
-and show a small meter. These end by themselves when the item is put away, the player dies or the script fails. On other
+Inventions can zoom the view, put a picture over the screen (such as the inside of a scope), tint it, change its
+colors (such as night vision), shake the camera and show a small meter or a few lines of text. These end by themselves
+when the item is put away, the player dies or the script fails. On other
 players' screens, only a weak tint and a small shake are possible, for a moment and at most once in 5 seconds.
 
 Inventions from before this keep working as they did. To let the AI change one of them, stop the workshop, run this in

@@ -26,6 +26,7 @@ plainInvention = {
     "block": None,
     "entities": [],
     "overlays": [],
+    "storageSlots": 0,
     "script": "",
     "code": "",
 }
@@ -348,6 +349,218 @@ loopStone = {
 }
 
 
+def makeBox(partId, corner, size, texture, motion="none"):
+    """A box of a body that turns around its own middle."""
+    return {
+        "id": partId,
+        "parent": None,
+        "from": dict(zip("xyz", corner)),
+        "size": dict(zip("xyz", size)),
+        "pivot": {axis: corner[index] + size[index] / 2 for index, axis in enumerate("xyz")},
+        "tilt": {"x": 0, "y": 0, "z": 0},
+        "texture": texture,
+        "faceTextures": [],
+        "motion": motion,
+    }
+
+
+def makePlainTexture(textureId, darkColor, lightColor):
+    return {
+        "id": textureId,
+        "palette": [{"symbol": "d", "color": darkColor}, {"symbol": "l", "color": lightColor}],
+        "rows": ["dlllllldllllllld", "llldllllllldllll"] * 8,
+    }
+
+
+cartBody = {"parts": [
+    makeBox("floor", (-8, 4, -14), (16, 4, 28), "paint"),
+    makeBox("hood", (-7, 8, 5), (14, 5, 8), "paint"),
+    makeBox("seat", (-6, 8, -9), (12, 3, 9), "leather"),
+    makeBox("back", (-6, 11, -11), (12, 10, 2), "leather"),
+    makeBox("left_front_wheel", (8, 0, 6), (3, 7, 7), "rubber", "roll"),
+    makeBox("right_front_wheel", (-11, 0, 6), (3, 7, 7), "rubber", "roll"),
+    makeBox("left_back_wheel", (8, 0, -13), (3, 7, 7), "rubber", "roll"),
+    makeBox("right_back_wheel", (-11, 0, -13), (3, 7, 7), "rubber", "roll"),
+]}
+
+saddleCart = {
+    **plankPaddle,
+    "name": "Saddle Cart",
+    "description": "Place it and get on. {key1} is the horn. Sneak and click to open the trunk. Coal makes it faster.",
+    "durability": 0,
+    "textures": plankPaddle["textures"] + [
+        makePlainTexture("paint", "#a02c28", "#c23a34"),
+        makePlainTexture("leather", "#7a4a26", "#935c33"),
+        makePlainTexture("rubber", "#26262a", "#34343a"),
+    ],
+    "storageSlots": 9,
+    "entities": [{
+        "id": "cart",
+        "texture": "paint",
+        "width": 1.4,
+        "height": 1.2,
+        "gravity": 0.06,
+        "drag": 0.05,
+        "bounciness": 0,
+        "floatsOnWater": False,
+        "lifetimeSeconds": 0,
+        "glowsInTheDark": False,
+        "lineColor": None,
+        "model": cartBody,
+        "drive": {
+            "kind": "ground",
+            "topSpeed": 12,
+            "secondsToTopSpeed": 1,
+            "turnSpeed": 120,
+            "steersWithView": False,
+            "stepHeight": 1,
+            "jumpHeight": 0,
+            "seats": [{"x": 0, "y": 11, "z": -3}, {"x": 0, "y": 13, "z": 8}],
+        },
+    }],
+    "script": """
+function onUseOnBlock(event) {
+  const spot = event.position;
+  event.world.spawn("cart", {x: spot.x + 0.5, y: spot.y + 1, z: spot.z + 0.5}, {x: 0, y: 0, z: 0});
+  event.item.consume(1);
+  return true;
+}
+
+function onEntityUsed(event) {
+  if (!event.target.isSneaking) {
+    return false;
+  }
+  showTrunk(event);
+  return true;
+}
+
+function showTrunk(event) {
+  event.target.openWindow({
+    title: "Trunk",
+    showsStorage: true,
+    elements: [
+      {type: "text", text: `Coal: ${event.storage.count("minecraft:coal")}`},
+      {type: "button", id: "burn", text: "Burn a coal"}
+    ]
+  });
+}
+
+function onButton(event) {
+  if (event.button === "burn" && event.storage.take("minecraft:coal", 1) === 1) {
+    event.entity.setDrivePower(2);
+    event.entity.data.set("boostTicksLeft", 200);
+  }
+  showTrunk(event);
+}
+
+function onKey(event) {
+  if (event.key === 1 && event.isPressed) {
+    event.world.playSound("minecraft:block.note_block.bass", event.entity.position, 2, 1);
+    event.target.showMessage("Honk! Press {key1} again.");
+    event.entity.data.set("honks", (event.entity.data.get("honks") || 0) + 1);
+  }
+}
+
+function onEntityTick(event) {
+  const cart = event.entity;
+  const boostTicksLeft = cart.data.get("boostTicksLeft");
+  if (boostTicksLeft > 0) {
+    cart.data.set("boostTicksLeft", boostTicksLeft - 1);
+    if (boostTicksLeft === 1) {
+      cart.setDrivePower(1);
+    }
+  }
+  const driver = cart.driver;
+  if (driver !== null && event.world.time % 5 === 0) {
+    const speed = Math.round(cart.speed);
+    driver.showPanel(["Saddle Cart", `${speed} blocks per second`], "#ffb040", 1);
+    cart.data.set("lastSpeed", cart.speed);
+  }
+}
+
+function onEntityHitEntity(event) {
+  event.entity.data.set("bumps", (event.entity.data.get("bumps") || 0) + 1);
+}
+
+function onEntityHurt(event) {
+  event.target.giveInvention(1);
+  event.entity.remove();
+  return true;
+}
+""",
+}
+
+gadgetPack = {
+    **plankPaddle,
+    "name": "Gadget Pack",
+    "description": "Right click opens it. {key2} is the night eye, {key3} the radar and the laser.",
+    "durability": 0,
+    "storageSlots": 18,
+    "script": """
+function onUse(event) {
+  showPack(event, "Ready");
+}
+
+function showPack(event, status) {
+  event.player.openWindow({
+    title: "Gadget Pack",
+    showsStorage: true,
+    elements: [
+      {type: "row", elements: [
+        {type: "picture", texture: "paddle"},
+        {type: "item", item: "minecraft:compass", count: 3},
+        {type: "text", text: status, color: "#205080"}
+      ]},
+      {type: "meter", filled: 0.6, color: "#d06020", text: "Battery"},
+      {type: "input", id: "name", text: "Your name"},
+      {type: "row", elements: [
+        {type: "button", id: "greet", text: "Greet"},
+        {type: "button", id: "never", text: "Never", isDisabled: true}
+      ]}
+    ]
+  });
+}
+
+function onButton(event) {
+  event.item.data.set("lastButton", event.button);
+  showPack(event, `Hello ${event.inputs.name}, ${event.storage.count("minecraft:apple")} apples`);
+}
+
+function onKey(event) {
+  const player = event.player;
+  if (event.key === 2 && event.isPressed) {
+    if (player.hasScreenEffect("filter")) {
+      player.stopScreenEffect("filter");
+    } else {
+      player.showFilter("green", 600);
+    }
+  }
+  if (event.key === 3 && event.isPressed) {
+    const eyes = player.eyePosition;
+    const look = player.lookDirection;
+    event.world.creaturesNear(player.position, 32).forEach(creature => {
+      if (creature.id !== player.id) {
+        player.showOutline(creature, "#ff4040", 20);
+      }
+    });
+    event.world.showBeam({x: eyes.x + 0.3, y: eyes.y - 0.4, z: eyes.z},
+        {x: eyes.x + look.x * 30, y: eyes.y + look.y * 30, z: eyes.z + look.z * 30}, "#ff3030", 0.15, 10);
+  }
+}
+""",
+}
+
+switchboard = {
+    **plankPaddle,
+    "name": "Switchboard",
+    "description": "Right click to open it.",
+    "durability": 0,
+    "storageSlots": 54,
+    "script": "",
+    "code": readDemoCode("switchboard"),
+}
+
+
 def pickInvention(recipe):
     ingredients = [item for row in recipe for item in row]
     if "minecraft:string" in ingredients:
@@ -358,6 +571,12 @@ def pickInvention(recipe):
         return blastTotem
     if "minecraft:gravel" in ingredients:
         return loopStone
+    if "minecraft:saddle" in ingredients:
+        return saddleCart
+    if "minecraft:copper_ingot" in ingredients:
+        return gadgetPack
+    if "minecraft:lever" in ingredients:
+        return switchboard
     if "minecraft:glass" in ingredients:
         return lookoutScope
     return plankPaddle

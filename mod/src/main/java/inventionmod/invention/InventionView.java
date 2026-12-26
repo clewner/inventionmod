@@ -12,6 +12,7 @@ public class InventionView {
 	/** The player's game needs to know which clicks do something, but only for items that the player has. */
 	private static final Set<String> CLICK_FUNCTIONS = Set.of("onUse", "onUseOnEntity");
 	private static final String BLOCK_CLICK_FUNCTION = "onBlockUsed";
+	private static final Set<String> ENTITY_CLICK_FUNCTIONS = Set.of("onEntityUsed", "onEntityHurt");
 
 	private boolean isOwned;
 	private final Set<String> seenEntityIds = new HashSet<>();
@@ -51,7 +52,8 @@ public class InventionView {
 		for (String functionName : functionNames) {
 			boolean isItemClick = isOwned && CLICK_FUNCTIONS.contains(functionName);
 			boolean isBlockClick = invention.definition.block != null && functionName.equals(BLOCK_CLICK_FUNCTION);
-			if (isItemClick || isBlockClick) {
+			boolean isEntityClick = !seenEntityIds.isEmpty() && ENTITY_CLICK_FUNCTIONS.contains(functionName);
+			if (isItemClick || isBlockClick || isEntityClick) {
 				copy.scriptFunctions.add(functionName);
 			}
 		}
@@ -67,6 +69,14 @@ public class InventionView {
 		look.glowsInTheDark = entity.glowsInTheDark;
 		look.lineColor = entity.lineColor;
 		look.model = entity.model;
+		look.drive = entity.drive;
+		if (entity.drive != null) {
+			// The driver's own game moves it, so that game has to know how it moves.
+			look.gravity = entity.gravity;
+			look.drag = entity.drag;
+			look.bounciness = entity.bounciness;
+			look.floatsOnWater = entity.floatsOnWater;
+		}
 		return look;
 	}
 

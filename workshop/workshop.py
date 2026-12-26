@@ -8,7 +8,7 @@ import uuid
 
 from flask import Flask, jsonify, request
 
-from recipe import isValidRecipe, makeRecipeFingerprint, makeRecipeKey
+from recipe import hasEnoughIngredients, isValidRecipe, makeRecipeFingerprint, makeRecipeKey
 
 logger = logging.getLogger("workshop")
 highestRepairCount = 3
@@ -97,6 +97,9 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
             invention = recipeBook.findByRecipe(recipeKey)
             if invention is not None:
                 return jsonify(status="ready", invention=hideRecipe(invention))
+            # Inventions from one item that were made before this rule are found above, so they still work.
+            if not hasEnoughIngredients(recipe):
+                return jsonify(status="failed", message="At least two slots have to be filled."), 400
             if recipeKey in recipesInProgress:
                 return jsonify(status="inventing")
             if recipeKey in failedRecipes:

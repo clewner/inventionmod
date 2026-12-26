@@ -7,6 +7,9 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.Containers;
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -20,6 +23,7 @@ import inventionmod.behavior.Behavior;
 import inventionmod.behavior.ScriptData;
 import inventionmod.invention.Invention;
 import inventionmod.invention.InventionLibrary;
+import inventionmod.window.Storages;
 
 /** Remembers which invention a placed block is, and what its script stored on it. */
 public class InventedBlockEntity extends BlockEntity implements ScriptData.Storage {
@@ -27,6 +31,7 @@ public class InventedBlockEntity extends BlockEntity implements ScriptData.Stora
 
 	private String inventionId = "";
 	private CompoundTag scriptData = new CompoundTag();
+	private final SimpleContainer storage = Storages.create(this::setChanged);
 
 	public InventedBlockEntity(BlockPos position, BlockState state) {
 		super(ModContent.BLOCK_ENTITY, position, state);
@@ -52,6 +57,18 @@ public class InventedBlockEntity extends BlockEntity implements ScriptData.Stora
 		}
 	}
 
+	public SimpleContainer storage() {
+		return storage;
+	}
+
+	@Override
+	public void preRemoveSideEffects(BlockPos position, BlockState state) {
+		super.preRemoveSideEffects(position, state);
+		if (level != null) {
+			Containers.dropContents(level, position, storage);
+		}
+	}
+
 	@Override
 	public CompoundTag read() {
 		return scriptData;
@@ -68,6 +85,7 @@ public class InventedBlockEntity extends BlockEntity implements ScriptData.Stora
 		super.loadAdditional(input);
 		inventionId = input.getStringOr("invention", "");
 		scriptData = input.read("data", CompoundTag.CODEC).orElseGet(CompoundTag::new);
+		ContainerHelper.loadAllItems(input, storage.getItems());
 	}
 
 	@Override
@@ -75,6 +93,7 @@ public class InventedBlockEntity extends BlockEntity implements ScriptData.Stora
 		super.saveAdditional(output);
 		output.putString("invention", inventionId);
 		output.store("data", CompoundTag.CODEC, scriptData);
+		ContainerHelper.saveAllItems(output, storage.getItems(), false);
 	}
 
 	@Override

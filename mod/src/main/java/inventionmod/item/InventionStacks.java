@@ -28,6 +28,7 @@ import net.minecraft.world.level.block.Block;
 import inventionmod.InventionMod;
 import inventionmod.ModContent;
 import inventionmod.invention.Invention;
+import inventionmod.player.KeyNames;
 
 /** Makes the item stack of an invention, with its name, strength, food value and so on. */
 public class InventionStacks {
@@ -41,7 +42,7 @@ public class InventionStacks {
 		stack.set(ModContent.INVENTION_ID, invention.id);
 		stack.set(DataComponents.ITEM_NAME, Component.literal(definition.name));
 		stack.set(DataComponents.LORE, new ItemLore(List.of(
-				Component.literal(definition.description).withStyle(style -> style.withColor(ChatFormatting.GRAY).withItalic(false)))));
+				KeyNames.fillIn(definition.description).withStyle(style -> style.withColor(ChatFormatting.GRAY).withItalic(false)))));
 		stack.set(DataComponents.ITEM_MODEL, InventionMod.id(modelNameOf(definition)));
 		stack.set(DataComponents.MAX_STACK_SIZE, definition.maxStackSize);
 		// Each invention has its own cooldown, instead of one for all inventions together.

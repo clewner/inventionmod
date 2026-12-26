@@ -1,5 +1,7 @@
 package inventionmod.code;
 
+import java.util.Map;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -26,5 +28,13 @@ public record InventionEvent(
 		@Nullable BlockPos position,
 		@Nullable BlockState blockState,
 		@Nullable Direction face,
-		@Nullable InventedBlockEntity blockEntity) {
+		@Nullable InventedBlockEntity blockEntity,
+		/** For onKey: 1, 2 or 3. */
+		int key,
+		/** For onKey: false when the player lets go of the key. */
+		boolean isPressed,
+		/** For onButton: the id of the button. */
+		@Nullable String button,
+		/** For onButton: what is written in the window, by the ids of the inputs. */
+		Map<String, String> inputs) {
 }

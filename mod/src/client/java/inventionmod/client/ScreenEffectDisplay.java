@@ -1,23 +1,28 @@
 package inventionmod.client;
 
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import org.jspecify.annotations.Nullable;
 
 import inventionmod.InventionMod;
 import inventionmod.invention.Invention;
 import inventionmod.invention.InventionLibrary;
+import inventionmod.player.KeyNames;
 import inventionmod.screen.ScreenEffect;
 import inventionmod.screen.ScreenEffectKind;
 
@@ -31,10 +36,16 @@ public class ScreenEffectDisplay {
 	private static final int METER_WIDTH = 42;
 	private static final int METER_HEIGHT = 5;
 	private static final int METER_DISTANCE = 22;
+	private static final int PANEL_LEFT = 6;
+	private static final int PANEL_WIDTH = 120;
+	private static final int PANEL_LINE_HEIGHT = 10;
+	private static final int TICKS_BETWEEN_FILTERS = 10;
 
 	private static final Map<ScreenEffectKind, ShownEffect> SHOWN_EFFECTS = new EnumMap<>(ScreenEffectKind.class);
 	private static float zoom = 1;
 	private static float oldZoom = 1;
+	private static @Nullable Identifier filter;
+	private static int ticksUntilNextFilter;
 
 	/** One effect, and how visible it is while it fades in or out. */
 	private static class ShownEffect {
@@ -57,10 +68,13 @@ public class ScreenEffectDisplay {
 				InventionMod.id("screen_effects"), ScreenEffectDisplay::drawBehind);
 		HudElementRegistry.attachElementAfter(VanillaHudElements.CROSSHAIR,
 				InventionMod.id("meter"), ScreenEffectDisplay::drawMeter);
+		HudElementRegistry.attachElementAfter(VanillaHudElements.CROSSHAIR,
+				InventionMod.id("panel"), ScreenEffectDisplay::drawPanel);
 	}
 
 	public static void clear() {
 		SHOWN_EFFECTS.clear();
+		filter = null;
 		zoom = 1;
 		oldZoom = 1;
 	}
@@ -102,6 +116,25 @@ public class ScreenEffectDisplay {
 		float wantedZoom = zoomEffect == null || zoomEffect.ticksLeft == 0 ? 1 : zoomEffect.effect.amount();
 		oldZoom = zoom;
 		zoom = Mth.lerp(ZOOM_SPEED, zoom, wantedZoom);
+		updateFilter();
+	}
+
+	/** Filters cannot fade, so they change at most twice a second. */
+	private static void updateFilter() {
+		ShownEffect shown = SHOWN_EFFECTS.get(ScreenEffectKind.FILTER);
+		Identifier wantedFilter = null;
+		if (shown != null && shown.ticksLeft > 0 && ScreenEffectKind.FILTERS.contains(shown.effect.text())) {
+			wantedFilter = InventionMod.id(shown.effect.text());
+		}
+		ticksUntilNextFilter = Math.max(0, ticksUntilNextFilter - 1);
+		if (!Objects.equals(filter, wantedFilter) && ticksUntilNextFilter == 0) {
+			filter = wantedFilter;
+			ticksUntilNextFilter = TICKS_BETWEEN_FILTERS;
+		}
+	}
+
+	public static @Nullable Identifier filter() {
+		return filter;
 	}
 
 	private static float moveTowards(float value, float target, float step) {
@@ -190,6 +223,26 @@ public class ScreenEffectDisplay {
 		return invention.definition.overlays.stream()
 				.filter(overlay -> overlay.id.equals(effect.text()))
 				.findFirst().orElse(null);
+	}
+
+	/** Lines of text at the left side. The first line has the color that the invention chose. */
+	private static void drawPanel(GuiGraphicsExtractor graphics) {
+		ShownEffect panel = SHOWN_EFFECTS.get(ScreenEffectKind.PANEL);
+		if (panel == null) {
+			return;
+		}
+		Font font = Minecraft.getInstance().font;
+		float visibility = panel.visibility(partialTick());
+		List<FormattedCharSequence> lines = font.split(KeyNames.fillIn(panel.effect.text()), PANEL_WIDTH);
+		int firstTextLines = font.split(KeyNames.fillIn(panel.effect.text().lines().findFirst().orElse("")), PANEL_WIDTH).size();
+		int width = lines.stream().mapToInt(font::width).max().orElse(0);
+		int height = lines.size() * PANEL_LINE_HEIGHT;
+		int top = Math.max(PANEL_LEFT, graphics.guiHeight() / 3 - height / 2);
+		graphics.fill(PANEL_LEFT - 3, top - 3, PANEL_LEFT + width + 3, top + height + 1, ARGB.color(0.5f * visibility, 0));
+		for (int number = 0; number < lines.size(); number++) {
+			int color = number < firstTextLines ? panel.effect.color() : WHITE;
+			graphics.text(font, lines.get(number), PANEL_LEFT, top + number * PANEL_LINE_HEIGHT, ARGB.color(visibility, color));
+		}
 	}
 
 	/** A small bar under the crosshair, for example for ammunition or how charged something is. */

@@ -13,13 +13,14 @@ import inventionmod.InventionMod;
  */
 public record ScreenEffect(ScreenEffectKind kind, String inventionId, String text, int color, float amount, int ticks)
 		implements CustomPacketPayload {
+	public static final int LONGEST_TEXT = 1000;
 	public static final Type<ScreenEffect> TYPE = new Type<>(InventionMod.id("screen_effect"));
 	private static final StreamCodec<ByteBuf, ScreenEffectKind> KIND = ByteBufCodecs.VAR_INT.map(
 			number -> ScreenEffectKind.values()[number], ScreenEffectKind::ordinal);
 	public static final StreamCodec<ByteBuf, ScreenEffect> CODEC = StreamCodec.composite(
 			KIND, ScreenEffect::kind,
 			ByteBufCodecs.stringUtf8(64), ScreenEffect::inventionId,
-			ByteBufCodecs.stringUtf8(64), ScreenEffect::text,
+			ByteBufCodecs.stringUtf8(LONGEST_TEXT), ScreenEffect::text,
 			ByteBufCodecs.INT, ScreenEffect::color,
 			ByteBufCodecs.FLOAT, ScreenEffect::amount,
 			ByteBufCodecs.VAR_INT, ScreenEffect::ticks,

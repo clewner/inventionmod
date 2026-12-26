@@ -1,6 +1,9 @@
 package inventionmod.behavior;
 
+import java.util.List;
+
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 
 import inventionmod.invention.Invention;
 import inventionmod.screen.ScreenEffect;
@@ -9,6 +12,7 @@ import inventionmod.screen.ScreenEffects;
 import inventionmod.script.ScriptArguments;
 import inventionmod.script.ScriptHandle;
 import inventionmod.script.ScriptProblem;
+import inventionmod.visual.Visuals;
 
 /** Everything a script can do on a player's screen. */
 class ScreenFunctions {
@@ -37,6 +41,19 @@ class ScreenFunctions {
 			String shortText = text.substring(0, Math.min(text.length(), LONGEST_METER_TEXT));
 			return show(ScreenEffectKind.METER, shortText, readColor(arguments, 1), arguments.numberBetween(0, 0, 1), arguments, 3);
 		});
+		handle.addFunction("showPanel", arguments ->
+				show(ScreenEffectKind.PANEL, readLines(arguments.raw(0)), readColor(arguments, 1), 1, arguments, 2));
+		handle.addFunction("showFilter", arguments -> {
+			String filter = arguments.text(0);
+			ScreenEffectKind.checkFilter(filter);
+			return show(ScreenEffectKind.FILTER, filter, 0, 1, arguments, 1);
+		});
+		handle.addFunction("showOutline", arguments -> {
+			Entity target = behavior.findCreature(arguments, 0);
+			double seconds = arguments.numberBetween(2, 0, LONGEST_SECONDS);
+			return target != null
+					&& Visuals.showOutline(player, behavior.invention().id, target, readColor(arguments, 1), seconds);
+		});
 		handle.addFunction("hasScreenEffect", arguments ->
 				ScreenEffects.isShowing(player, behavior.invention().id, ScreenEffectKind.find(arguments.text(0))));
 		handle.addFunction("stopScreenEffect", arguments -> {
@@ -61,7 +78,18 @@ class ScreenFunctions {
 		throw new ScriptProblem("There is no overlay '" + overlayId + "'.");
 	}
 
-	private static int readColor(ScriptArguments arguments, int index) {
+	/** Reads one text, or a list with a text for each line. */
+	private static String readLines(Object value) {
+		if (value instanceof List<?> lines) {
+			return ScreenEffects.joinLines(lines.stream().map(String::valueOf).toList());
+		}
+		if (value instanceof CharSequence text) {
+			return ScreenEffects.joinLines(List.of(text.toString()));
+		}
+		throw new ScriptProblem("showPanel needs a text or a list of texts as argument number 1.");
+	}
+
+	static int readColor(ScriptArguments arguments, int index) {
 		String color = arguments.text(index);
 		if (!color.matches("#[0-9a-fA-F]{6}")) {
 			throw new ScriptProblem("The color '" + color + "' must look like #a1b2c3.");

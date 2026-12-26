@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.Function;
+import org.mozilla.javascript.NativeJSON;
 import org.mozilla.javascript.RhinoException;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.ScriptableObject;
@@ -129,6 +130,15 @@ public class InventionScript {
 			return value;
 		}
 		throw new IllegalArgumentException("A script must not see a " + value.getClass().getName());
+	}
+
+	/** Writes a plain object of the script as text, for example the description of a window. */
+	public String writeJson(Object value) {
+		Object json = NativeJSON.stringify(Context.getCurrentContext(), scope, value, null, null);
+		if (json instanceof CharSequence text) {
+			return text.toString();
+		}
+		throw new ScriptProblem("That is not an object with plain values.");
 	}
 
 	private interface ScriptAction {

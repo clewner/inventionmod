@@ -4,7 +4,10 @@
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"CameraMixin",
+		"EntityRendererMixin",
 		"FirstPersonHandsMixin",
+		"LocalPlayerMixin",
+		"MinecraftMixin",
 		"MouseHandlerMixin"
 	],
 	"injectors": {

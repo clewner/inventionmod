@@ -250,7 +250,7 @@ public class CodeTest implements FabricClientGameTest {
 	private static void invent(String item) {
 		HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:8787/inventions"))
 				.header("Content-Type", "application/json")
-				.POST(HttpRequest.BodyPublishers.ofString("{\"recipe\": [[\"" + item + "\"]]}")).build();
+				.POST(HttpRequest.BodyPublishers.ofString("{\"recipe\": [[\"" + item + "\", \"minecraft:stick\"]]}")).build();
 		HttpClient.newHttpClient().sendAsync(request, HttpResponse.BodyHandlers.ofString()).join();
 	}
 

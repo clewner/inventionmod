@@ -6,6 +6,9 @@ import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 
+import org.mozilla.javascript.Scriptable;
+import org.mozilla.javascript.ScriptableObject;
+
 import inventionmod.script.InventionScript;
 import inventionmod.script.ScriptArguments;
 import inventionmod.script.ScriptHandle;
@@ -46,6 +49,18 @@ public class ScriptData {
 			return stringTag.value();
 		}
 		return null;
+	}
+
+	/** Reads an object with plain values, such as {fuel: 12}. */
+	static CompoundTag readObject(Object object) {
+		CompoundTag data = new CompoundTag();
+		if (!(object instanceof Scriptable values)) {
+			throw new ScriptProblem("The data must be an object such as {fuel: 12}.");
+		}
+		for (Object name : values.getIds()) {
+			writeValue(data, new ScriptArguments("data", new Object[] {String.valueOf(name), ScriptableObject.getProperty(values, String.valueOf(name))}));
+		}
+		return data;
 	}
 
 	private static void writeValue(CompoundTag data, ScriptArguments arguments) {

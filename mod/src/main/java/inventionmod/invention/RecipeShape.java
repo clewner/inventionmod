@@ -16,6 +16,14 @@ import inventionmod.ModContent;
 
 /** Writes what is in a crafting grid as text, in the same way as recipe.py in the workshop. */
 public class RecipeShape {
+	/** One item alone cannot be invented from. The same number as in recipe.py in the workshop. */
+	private static final int FEWEST_INGREDIENTS = 2;
+
+	/** Counts filled slots, so a stack in one slot is one ingredient. */
+	public static boolean hasEnoughIngredients(CraftingInput input) {
+		return input.ingredientCount() >= FEWEST_INGREDIENTS;
+	}
+
 	/** One inner list for each row. An empty text is an empty slot. */
 	public static List<List<String>> readRows(CraftingInput input) {
 		List<List<String>> rows = new ArrayList<>();

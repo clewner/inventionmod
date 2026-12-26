@@ -16,6 +16,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.fabric.api.menu.v1.ExtendedMenuProvider;
 import net.minecraft.client.gui.screens.inventory.CraftingScreen;
@@ -56,6 +57,7 @@ import inventionmod.entity.InventedEntity;
 import inventionmod.invention.Invention;
 import inventionmod.invention.InventionLibrary;
 import inventionmod.item.InventionStacks;
+import inventionmod.network.InventionPackets.InventRequest;
 import inventionmod.table.InventingCost;
 import inventionmod.table.InventingMenu;
 import inventionmod.workshop.InventionServer;
@@ -229,6 +231,16 @@ public class InventingTest implements FabricClientGameTest {
 		context.waitTicks(60);
 		fillGrid(server, connection, Items.FEATHER);
 		context.waitTicks(10);
+		check(isButtonVisible(context) && !isButtonReady(context), "One item alone should not be enough to invent");
+		context.takeScreenshot("inventing_table_one_item");
+		// A changed game could still ask, so the server has to refuse as well.
+		context.runOnClient(client -> ClientPlayNetworking.send(
+				new InventRequest(client.player.containerMenu.containerId, "minecraft:feather")));
+		context.waitFor(client -> chatMessages.stream().anyMatch(message -> message.contains("At least two slots")), SECONDS_20);
+		check(levels(server, connection) == LEVELS, "A refused request should not cost levels");
+
+		fillGrid(server, connection, Items.FEATHER, Items.STICK);
+		context.waitTicks(10);
 		check(isButtonReady(context), "This game should not know the recipe yet");
 		context.clickScreenButton("inventionmod.button.invent");
 		waitForResult(context, "Plank Paddle");
@@ -246,7 +258,7 @@ public class InventingTest implements FabricClientGameTest {
 	private static void inventElsewhere(String item) {
 		HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:8787/inventions"))
 				.header("Content-Type", "application/json")
-				.POST(HttpRequest.BodyPublishers.ofString("{\"recipe\": [[\"" + item + "\"]]}")).build();
+				.POST(HttpRequest.BodyPublishers.ofString("{\"recipe\": [[\"" + item + "\", \"minecraft:stick\"]]}")).build();
 		HttpClient.newHttpClient().sendAsync(request, HttpResponse.BodyHandlers.ofString()).join();
 	}
 

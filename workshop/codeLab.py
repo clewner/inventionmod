@@ -57,6 +57,8 @@ readableModFiles = [
     "inventionmod/code/After.java",
     "inventionmod/entity/InventedEntity.java",
     "inventionmod/block/InventedBlockEntity.java",
+    "inventionmod/window/WindowContent.java",
+    "inventionmod/window/WindowElement.java",
 ]
 
 highestMatchCount = 60

@@ -2,6 +2,7 @@ package inventionmod.screen;
 
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -12,11 +13,10 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import org.jspecify.annotations.Nullable;
 
-import inventionmod.ModContent;
+import inventionmod.player.InventionUse;
 
 /**
  * Keeps track of the effects on each player's screen, and ends them when the item is put away, the player dies
@@ -30,6 +30,8 @@ public class ScreenEffects {
 	private static final int TICKS_BETWEEN_EFFECTS_FROM_OTHERS = 5 * 20;
 	/** An effect that goes on is sent again this long before the player's game would end it. */
 	private static final int TICKS_TO_SEND_AHEAD = 5;
+
+	private static final int LONGEST_PANEL_TEXT = 300;
 
 	private static final Map<UUID, Map<ScreenEffectKind, ActiveEffect>> ACTIVE_EFFECTS = new HashMap<>();
 	/** When someone else's invention may next do something to this player's screen. */
@@ -56,14 +58,15 @@ public class ScreenEffects {
 
 	/**
 	 * Shows an effect to a player, caused by another player or by a thing without an owner if there is no causer.
-	 * Returns false if it is not allowed. Players can do what they like to their own screen while they have the item
-	 * in hand or wear it, but only weak and short things to someone else's.
+	 * Returns false if it is not allowed. Players can do what they like to their own screen while they hold, wear or ride
+	 * the invention, but only weak and short things to someone else's.
 	 */
 	public static boolean show(ServerPlayer player, @Nullable Player causer, ScreenEffect effect) {
 		if (!player.isAlive()) {
 			return false;
 		}
-		if (player == causer && isUsing(player, effect.inventionId())) {
+		boolean isRider = InventionUse.isRiding(player, effect.inventionId());
+		if (isRider || player == causer && InventionUse.isUsing(player, effect.inventionId())) {
 			start(player, effect, true);
 			return true;
 		}
@@ -139,7 +142,7 @@ public class ScreenEffects {
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			effectsOf(player).entrySet().removeIf(entry -> {
 				ActiveEffect active = entry.getValue();
-				boolean isPutAway = active.needsItem && !isUsing(player, active.effect.inventionId());
+				boolean isPutAway = active.needsItem && !InventionUse.isUsing(player, active.effect.inventionId());
 				if (active.isStopped || isPutAway || !player.isAlive() || now >= active.endTick) {
 					ServerPlayNetworking.send(player, ScreenEffect.stop(entry.getKey()));
 					return true;
@@ -157,13 +160,9 @@ public class ScreenEffects {
 		return ACTIVE_EFFECTS.computeIfAbsent(player.getUUID(), playerId -> new EnumMap<>(ScreenEffectKind.class));
 	}
 
-	/** Whether the player has the item in a hand or wears it. */
-	private static boolean isUsing(ServerPlayer player, String inventionId) {
-		for (EquipmentSlot slot : EquipmentSlot.values()) {
-			if (inventionId.equals(player.getItemBySlot(slot).get(ModContent.INVENTION_ID))) {
-				return true;
-			}
-		}
-		return false;
+	/** The text of a panel. Text that is much too long is cut off. */
+	public static String joinLines(List<String> lines) {
+		String text = String.join("\n", lines);
+		return text.substring(0, Math.min(text.length(), LONGEST_PANEL_TEXT));
 	}
 }

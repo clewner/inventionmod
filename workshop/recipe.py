@@ -4,6 +4,7 @@ import hashlib
 import re
 
 itemPattern = re.compile(r"#?[a-z0-9_.-]{1,64}:[a-z0-9_./-]{1,100}")
+fewestIngredients = 2
 
 
 def isValidRecipe(recipe):
@@ -28,6 +29,16 @@ def isValidRecipe(recipe):
                 if not itemPattern.fullmatch(item):
                     return False
     return hasItem
+
+
+def hasEnoughIngredients(recipe):
+    """One item alone cannot be invented from. Counts filled slots, the same as in RecipeShape.java in the mod."""
+    filledSlotCount = 0
+    for row in recipe:
+        for item in row:
+            if item != "":
+                filledSlotCount += 1
+    return filledSlotCount >= fewestIngredients
 
 
 def makeRecipeKey(recipe):

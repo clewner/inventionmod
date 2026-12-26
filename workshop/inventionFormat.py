@@ -9,6 +9,7 @@ wearSlots = ["none", "head", "chest", "legs", "feet"]
 toolTypes = ["none", "pickaxe", "axe", "shovel", "hoe", "sword"]
 bodySides = ["front", "back", "left", "right", "top", "bottom"]
 bodyMotions = ["none", "look", "swingA", "swingB", "flapLeft", "flapRight", "wag", "roll", "spin"]
+driveKinds = ["ground", "water", "air"]
 pixelsPerBlock = 16
 highestTextureCount = 32
 highestPartCount = 32
@@ -90,6 +91,17 @@ bodyPartSchema = makeObject({
 
 bodyModelSchema = makeObject({"parts": {"type": "array", "items": bodyPartSchema}})
 
+driveSchema = makeObject({
+    "kind": {"type": "string", "enum": driveKinds},
+    "topSpeed": number,
+    "secondsToTopSpeed": number,
+    "turnSpeed": number,
+    "steersWithView": boolean,
+    "stepHeight": number,
+    "jumpHeight": number,
+    "seats": {"type": "array", "items": numbersSchema},
+})
+
 entitySchema = makeObject({
     "id": text,
     "texture": text,
@@ -103,6 +115,7 @@ entitySchema = makeObject({
     "glowsInTheDark": boolean,
     "lineColor": makeOptional(text),
     "model": makeOptional(bodyModelSchema),
+    "drive": makeOptional(driveSchema),
 })
 
 inventionSchema = makeObject({
@@ -126,6 +139,7 @@ inventionSchema = makeObject({
     "block": makeOptional(blockSchema),
     "entities": {"type": "array", "items": entitySchema},
     "overlays": overlaysSchema,
+    "storageSlots": integer,
     "script": text,
     "code": text,
 })
@@ -242,6 +256,38 @@ def findBodyProblems(entity, usedTextures):
     return problems
 
 
+def findDriveProblems(entity):
+    drive = entity["drive"]
+    label = f"Entity '{entity['id']}' drive"
+    problems = findRangeProblem(f"{label} topSpeed", drive["topSpeed"], 1, 40)
+    problems += findRangeProblem(f"{label} secondsToTopSpeed", drive["secondsToTopSpeed"], 0.1, 10)
+    problems += findRangeProblem(f"{label} turnSpeed", drive["turnSpeed"], 20, 360)
+    problems += findRangeProblem(f"{label} stepHeight", drive["stepHeight"], 0, 2)
+    problems += findRangeProblem(f"{label} jumpHeight", drive["jumpHeight"], 0, 10)
+    problems += findRangeProblem(f"The number of seats of entity '{entity['id']}'", len(drive["seats"]), 1, 6)
+    for seat in drive["seats"]:
+        for axis in ["x", "y", "z"]:
+            problems += findRangeProblem(f"{label} seat {axis}", seat[axis], -64, 80)
+    return problems
+
+
+def hasFunction(invention, name):
+    return re.search(rf"\b{name}\s*\(", invention["script"] + invention.get("code", "")) is not None
+
+
+def findLifetimeProblems(invention, entity):
+    """An entity that stays forever needs a way to get rid of it."""
+    entityId = entity["id"]
+    if entity["lifetimeSeconds"] != 0:
+        return findRangeProblem(f"Entity '{entityId}' lifetimeSeconds", entity["lifetimeSeconds"], 0.1, 600)
+    if hasFunction(invention, "onEntityHurt"):
+        return []
+    return [
+        f"Entity '{entityId}' has lifetimeSeconds 0, so it stays forever. "
+        "Then onEntityHurt must exist, so that a player can hit it to pick it up."
+    ]
+
+
 def findProblems(invention):
     """Returns a list of plain sentences. An empty list means the invention is usable."""
     problems = findPictureProblems(invention["textures"], "Texture", textureSize)
@@ -273,6 +319,13 @@ def findProblems(invention):
     problems += findRangeProblem("miningSpeed", invention["miningSpeed"], 1, 15)
     problems += findRangeProblem("armorPoints", invention["armorPoints"], 0, 10)
 
+    # Inventions from before windows have no storage.
+    storageSlots = invention.get("storageSlots", 0)
+    problems += findRangeProblem("storageSlots", storageSlots, 0, 54)
+    isStoredInItem = invention["block"] is None and not invention["entities"]
+    if storageSlots > 0 and isStoredInItem and invention["maxStackSize"] != 1:
+        problems.append("An item with storage must have maxStackSize 1.")
+
     if invention["durability"] > 0 and invention["maxStackSize"] != 1:
         problems.append("An item with durability must have maxStackSize 1.")
     if invention["craftedCount"] > invention["maxStackSize"]:
@@ -302,7 +355,10 @@ def findProblems(invention):
         problems += findRangeProblem(f"Entity '{entityId}' gravity", entity["gravity"], -0.2, 0.2)
         problems += findRangeProblem(f"Entity '{entityId}' drag", entity["drag"], 0, 1)
         problems += findRangeProblem(f"Entity '{entityId}' bounciness", entity["bounciness"], 0, 1)
-        problems += findRangeProblem(f"Entity '{entityId}' lifetimeSeconds", entity["lifetimeSeconds"], 0.1, 600)
+        problems += findLifetimeProblems(invention, entity)
+        # Inventions from before driving do not have this field.
+        if entity.get("drive") is not None:
+            problems += findDriveProblems(entity)
         # Inventions from before 3D bodies do not have this field.
         if entity.get("model") is not None:
             problems += findBodyProblems(entity, usedTextures)

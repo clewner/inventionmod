@@ -1,6 +1,6 @@
 """A workshop without AI, for trying the mod. String makes a rod, dirt makes a crate,
-glass makes a scope, anything else a paddle. A clock makes a totem and gravel a stone that run their own code, if this
-computer can compile it.
+glass makes a scope, a saddle a cart to drive, a copper ingot a pack with a window and extra keys, anything else a paddle.
+A clock makes a totem, gravel a stone and a lever a switchboard that run their own code, if this computer can compile it.
 
 Rotten flesh never works, to show what happens then."""
 

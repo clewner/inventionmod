@@ -62,6 +62,8 @@ public class Invention {
 		public List<EntityDefinition> entities = List.of();
 		/** Pictures for the whole screen, such as the view through a scope. */
 		public List<Overlay> overlays = List.of();
+		/** The room for items in the item, block or entity itself, such as in a backpack. 0 is none. */
+		public int storageSlots;
 		public String script = "";
 		/** The invention's own code, already compiled by the workshop: class files as text, by class name. */
 		public Map<String, String> compiledCode = Map.of();
@@ -112,11 +114,31 @@ public class Invention {
 		public double drag;
 		public double bounciness;
 		public boolean floatsOnWater;
+		/** 0 means that it stays until it is removed. */
 		public double lifetimeSeconds = 60;
 		public boolean glowsInTheDark;
 		public @Nullable String lineColor;
 		/** The 3D body, or null for a flat picture. */
 		public @Nullable BodyModel model;
+		/** How it drives, or null if nobody can ride it. */
+		public @Nullable Drive drive;
+	}
+
+	/** Lets a player sit on an entity and steer it. The player's own game does this, as smoothly as with a boat. */
+	public static class Drive {
+		/** Where it can go: ground, water or air. */
+		public String kind = "ground";
+		/** In blocks per second. */
+		public double topSpeed = 10;
+		public double secondsToTopSpeed = 1.5;
+		/** In degrees per second. */
+		public double turnSpeed = 120;
+		/** It turns to where the driver looks, instead of with the left and right keys. */
+		public boolean steersWithView;
+		public double stepHeight = 1;
+		public double jumpHeight;
+		/** Where people sit, in pixels like the body. The first seat is the driver's. */
+		public List<Numbers> seats = List.of();
 	}
 
 	public static class BodyModel {

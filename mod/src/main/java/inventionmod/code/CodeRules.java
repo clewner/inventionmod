@@ -18,6 +18,7 @@ class CodeRules {
 			"inventionmod/code/After", "inventionmod/code/Before", "inventionmod/code/HookCall",
 			"inventionmod/code/InventionCode", "inventionmod/code/InventionEvent",
 			"inventionmod/entity/InventedEntity", "inventionmod/block/InventedBlockEntity",
+			"inventionmod/window/WindowContent", "inventionmod/window/WindowElement",
 			"net/minecraft/",
 			"com/mojang/datafixers/", "com/mojang/math/", "com/mojang/serialization/", "com/mojang/authlib/GameProfile",
 			"com/google/common/base/", "com/google/common/collect/",

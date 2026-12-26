@@ -41,6 +41,7 @@ import inventionmod.script.ScriptArguments;
 import inventionmod.script.ScriptHandle;
 import inventionmod.script.ScriptPosition;
 import inventionmod.script.ScriptProblem;
+import inventionmod.visual.Visuals;
 
 /** Everything a script can do with the world. */
 class WorldHandle {
@@ -87,6 +88,7 @@ class WorldHandle {
 
 		handle.addFunction("playSound", this::playSound);
 		handle.addFunction("showParticles", this::showParticles);
+		handle.addFunction("showBeam", this::showBeam);
 		handle.addFunction("strikeLightning", this::strikeLightning);
 		handle.addFunction("explode", this::explode);
 		return handle;
@@ -237,6 +239,16 @@ class WorldHandle {
 		double spread = arguments.has(3) ? arguments.numberBetween(3, 0, 16) : 0;
 		double speed = arguments.has(4) ? arguments.numberBetween(4, 0, 4) : 0;
 		level.sendParticles(particle, position.x, position.y, position.z, count, spread, spread, spread, speed);
+		return null;
+	}
+
+	private Object showBeam(ScriptArguments arguments) {
+		Vec3 from = readNearPosition(arguments, 0);
+		Vec3 to = GameLookup.toVector(arguments.position(1));
+		int color = ScreenFunctions.readColor(arguments, 2);
+		double width = arguments.has(3) ? arguments.number(3) : 0.1;
+		double seconds = arguments.has(4) ? arguments.number(4) : 0.3;
+		Visuals.showBeam(level, from, to, color, width, seconds);
 		return null;
 	}
 

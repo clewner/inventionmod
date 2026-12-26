@@ -29,6 +29,8 @@ import inventionmod.item.InventedItem;
 import inventionmod.table.InventingCost;
 import inventionmod.table.InventingMenu;
 import inventionmod.table.InventingTableBlock;
+import inventionmod.window.InventionWindowMenu;
+import inventionmod.window.WindowContent;
 
 /**
  * Minecraft fixes its lists of items, blocks and entities when it starts.
@@ -82,6 +84,9 @@ public class ModContent {
 	public static final ExtendedMenuType<InventingMenu, InventingCost> INVENTING_MENU =
 			new ExtendedMenuType<>(InventingMenu::new, InventingCost.CODEC);
 
+	public static final ExtendedMenuType<InventionWindowMenu, WindowContent> WINDOW_MENU =
+			new ExtendedMenuType<>(InventionWindowMenu::new, WindowContent.CODEC);
+
 	public static void register() {
 		Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, InventionMod.id("invention_id"), INVENTION_ID);
 		Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, InventionMod.id("invention_data"), INVENTION_DATA);
@@ -92,6 +97,7 @@ public class ModContent {
 		Registry.register(BuiltInRegistries.BLOCK, InventionMod.id("inventing_table"), INVENTING_TABLE);
 		Registry.register(BuiltInRegistries.ITEM, INVENTING_TABLE_ITEM_KEY, INVENTING_TABLE_ITEM);
 		Registry.register(BuiltInRegistries.MENU, InventionMod.id("inventing_table"), INVENTING_MENU);
+		Registry.register(BuiltInRegistries.MENU, InventionMod.id("window"), WINDOW_MENU);
 		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS)
 				.register(output -> output.insertAfter(Items.CRAFTING_TABLE, INVENTING_TABLE_ITEM));
 		Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, InventionMod.id("invented"), InventedRecipe.SERIALIZER);

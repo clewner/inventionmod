@@ -33,6 +33,7 @@ import net.minecraft.world.item.crafting.RecipeType;
 import org.jspecify.annotations.Nullable;
 
 import inventionmod.InventionMod;
+import inventionmod.player.KeyNames;
 import inventionmod.behavior.ScriptRunner;
 import inventionmod.code.CodeRunner;
 import inventionmod.code.CodeSwitch;
@@ -293,6 +294,10 @@ public class InventionServer {
 			refuse(player, request, input, Component.translatable("inventionmod.failed.changed"));
 			return;
 		}
+		if (!RecipeShape.hasEnoughIngredients(input)) {
+			refuse(player, request, input, Component.translatable("inventionmod.failed.one_item"));
+			return;
+		}
 		WaitingRequest waiting = new WaitingRequest(player.getUUID(), request.recipeKey());
 		if (WAITING_REQUESTS.contains(waiting)) {
 			return;
@@ -382,7 +387,7 @@ public class InventionServer {
 			paidInvention.payBack(player);
 			player.sendSystemMessage(Component.translatable("inventionmod.known"));
 		} else {
-			player.sendSystemMessage(Component.translatable("inventionmod.invented", definition.name, definition.description));
+			player.sendSystemMessage(Component.translatable("inventionmod.invented", definition.name, KeyNames.fillIn(definition.description)));
 		}
 	}
 

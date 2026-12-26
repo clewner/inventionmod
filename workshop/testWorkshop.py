@@ -8,7 +8,17 @@ from types import SimpleNamespace
 
 from artRenderer import drawOverlay, drawTexture, sheetAsBase64
 from bodyRenderer import drawBodies
-from demoInventions import blastTotem, bobberRod, lookoutScope, loopStone, plankPaddle, sproutCrate
+from demoInventions import (
+    blastTotem,
+    bobberRod,
+    gadgetPack,
+    lookoutScope,
+    loopStone,
+    plankPaddle,
+    saddleCart,
+    sproutCrate,
+    switchboard,
+)
 from giveBodies import giveBodies
 from improveInvention import findByName, improveInvention
 from inventionFormat import findProblems
@@ -150,9 +160,20 @@ class WorkshopTest(unittest.TestCase):
 
     def testDailyLimit(self):
         for number in range(4):
-            self.assertEqual("ready", self.requestUntilDone([[f"minecraft:item{number}"]])["status"])
-        answer = self.client.post("/inventions", json={"recipe": [["minecraft:one_too_many"]]})
+            self.assertEqual("ready", self.requestUntilDone([[f"minecraft:item{number}", "minecraft:stick"]])["status"])
+        answer = self.client.post("/inventions", json={"recipe": [["minecraft:one_too_many", "minecraft:stick"]]})
         self.assertEqual(429, answer.status_code)
+
+    def testOneItemIsNotEnough(self):
+        oneItem = [["minecraft:feather"]]
+        answer = self.client.post("/inventions", json={"recipe": oneItem})
+        self.assertEqual(400, answer.status_code)
+        self.assertEqual(0, self.inventor.inventCount)
+        self.assertEqual("ready", self.requestUntilDone([["minecraft:feather", "minecraft:feather"]])["status"])
+
+        # An invention from before this rule still works.
+        self.recipeBook.add(makeRecipeKey(oneItem), "oldinvention", copy.deepcopy(paddle))
+        self.assertEqual("oldinvention", self.requestUntilDone(oneItem)["invention"]["id"])
 
     def testBadRequests(self):
         for body in [None, [], {}, {"recipe": [[""]]}, {"recipe": [["not an id"]]}, {"recipe": [["a:b"], ["a:b", "a:b"]]}]:
@@ -225,7 +246,9 @@ class FormatTest(unittest.TestCase):
         self.assertEqual([], findProblems(paddle))
 
     def testDemoInventionsAreUsable(self):
-        for invention in [plankPaddle, bobberRod, sproutCrate, blastTotem, loopStone]:
+        for invention in [
+            plankPaddle, bobberRod, sproutCrate, blastTotem, loopStone, saddleCart, gadgetPack, switchboard,
+        ]:
             self.assertEqual([], findProblems(invention))
 
     def testProblemsAreFound(self):
@@ -234,6 +257,29 @@ class FormatTest(unittest.TestCase):
         broken["itemTexture"] = "missing"
         broken["maxStackSize"] = 64
         self.assertEqual(4, len(findProblems(broken)))
+
+    def testDriveIsChecked(self):
+        broken = copy.deepcopy(saddleCart)
+        broken["entities"][0]["drive"]["topSpeed"] = 400
+        broken["entities"][0]["drive"]["seats"] = []
+        self.assertEqual(2, len(findProblems(broken)))
+
+    def testVehicleThatStaysMustBePickedUp(self):
+        broken = copy.deepcopy(saddleCart)
+        broken["script"] = broken["script"].replace("onEntityHurt", "onSomethingElse")
+        self.assertEqual(1, len(findProblems(broken)))
+
+    def testStorageIsChecked(self):
+        broken = copy.deepcopy(gadgetPack)
+        broken["storageSlots"] = 55
+        broken["maxStackSize"] = 16
+        self.assertEqual(2, len(findProblems(broken)))
+
+    def testOlderInventionHasNoStorageOrDrive(self):
+        older = copy.deepcopy(bobberRod)
+        older.pop("storageSlots")
+        self.assertNotIn("drive", older["entities"][0])
+        self.assertEqual([], findProblems(older))
 
     def testArtIsDrawn(self):
         picture = drawTexture(paddle["textures"][0])

@@ -60,7 +60,7 @@ public class InventedItem extends Item {
 			if (wasClickHandled(player, level)) {
 				return InteractionResult.PASS;
 			}
-			Behavior.forItem(invention, serverLevel, player, stack, hand.asEquipmentSlot()).run("onUse");
+			Behavior.forItem(invention, serverLevel, player, stack, hand.asEquipmentSlot()).withClicker(player).run("onUse");
 		}
 		return InteractionResult.SUCCESS;
 	}
@@ -81,6 +81,7 @@ public class InventedItem extends Item {
 			isHandled = Behavior.forItem(invention, level, player, stack, context.getHand().asEquipmentSlot())
 					.withBlock(context.getClickedPos())
 					.withFace(context.getClickedFace())
+					.withClicker(player)
 					.run("onUseOnBlock");
 		}
 		if (!isHandled) {
@@ -97,7 +98,10 @@ public class InventedItem extends Item {
 			return InteractionResult.PASS;
 		}
 		if (player.level() instanceof ServerLevel level) {
-			Behavior.forItem(invention, level, player, stack, hand.asEquipmentSlot()).withTarget(target).run("onUseOnEntity");
+			Behavior.forItem(invention, level, player, stack, hand.asEquipmentSlot())
+					.withTarget(target)
+					.withClicker(player)
+					.run("onUseOnEntity");
 			handledClicks.put(player.getUUID(), level.getGameTime());
 		}
 		return InteractionResult.SUCCESS;

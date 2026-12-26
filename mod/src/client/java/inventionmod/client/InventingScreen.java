@@ -39,7 +39,7 @@ public class InventingScreen extends AbstractRecipeBookScreen<InventingMenu> {
 	private static final Set<String> WAITING_RECIPES = new HashSet<>();
 
 	private Button inventButton;
-	private @Nullable Boolean tooltipSaysEnough;
+	private @Nullable Component shownTooltip;
 	private int ticksWithoutResult;
 
 	public InventingScreen(InventingMenu menu, Inventory inventory, Component title) {
@@ -58,7 +58,7 @@ public class InventingScreen extends AbstractRecipeBookScreen<InventingMenu> {
 	protected void init() {
 		super.init();
 		titleLabelX = 29;
-		tooltipSaysEnough = null;
+		shownTooltip = null;
 		inventButton = addRenderableWidget(
 				Button.builder(Component.translatable("inventionmod.button.invent"), button -> askForInvention())
 						.size(52, 16)
@@ -129,17 +129,20 @@ public class InventingScreen extends AbstractRecipeBookScreen<InventingMenu> {
 		boolean canPay = menu.canPay(minecraft.player);
 		inventButton.setPosition(leftPos + 118, topPos + 60);
 		inventButton.setVisible(makesNothing() && ticksWithoutResult >= TICKS_BEFORE_SHOWING);
-		inventButton.active = !isWaiting && canPay;
+		boolean hasEnoughItems = RecipeShape.hasEnoughIngredients(menu.craftSlots.asCraftInput());
+		inventButton.active = !isWaiting && canPay && hasEnoughItems;
 		inventButton.setMessage(Component.translatable(isWaiting ? "inventionmod.button.inventing" : "inventionmod.button.invent"));
 
-		boolean hasEnough = isWaiting || canPay;
-		if (tooltipSaysEnough == null || tooltipSaysEnough != hasEnough) {
-			tooltipSaysEnough = hasEnough;
-			inventButton.setTooltip(Tooltip.create(makeTooltip(hasEnough)));
+		Component tooltip = hasEnoughItems
+				? makeCostTooltip(isWaiting || canPay)
+				: Component.translatable("inventionmod.button.one_item");
+		if (!tooltip.equals(shownTooltip)) {
+			shownTooltip = tooltip;
+			inventButton.setTooltip(Tooltip.create(tooltip));
 		}
 	}
 
-	private Component makeTooltip(boolean hasEnough) {
+	private Component makeCostTooltip(boolean hasEnough) {
 		InventingCost cost = menu.cost();
 		MutableComponent tooltip = Component.translatable("inventionmod.button.tooltip");
 		tooltip.append(" ").append(Component.translatable("inventionmod.button.cost",

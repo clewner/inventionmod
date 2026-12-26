@@ -63,7 +63,7 @@ public class InventedBlock extends Block implements EntityBlock {
 			return InteractionResult.PASS;
 		}
 		if (level instanceof ServerLevel serverLevel) {
-			Behavior.forBlock(invention, serverLevel, blockEntity, player).run("onBlockUsed");
+			Behavior.forBlock(invention, serverLevel, blockEntity, player).withClicker(player).run("onBlockUsed");
 		}
 		return InteractionResult.SUCCESS;
 	}
