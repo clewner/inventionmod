@@ -1,0 +1,105 @@
+package inventionmod.invention;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.jspecify.annotations.Nullable;
+
+/** One invention, exactly as the workshop sends it. */
+public class Invention {
+	private static final Pattern FUNCTION_PATTERN = Pattern.compile("\\bfunction\\s+(\\w+)");
+
+	public String recipeKey = "";
+	public String id = "";
+	public int revision;
+	public long changeNumber;
+	public Definition definition = new Definition();
+
+	/** Which functions the script has. Players' games get this instead of the script itself. */
+	public Set<String> scriptFunctions = new HashSet<>();
+
+	public static class Definition {
+		public String name = "";
+		public String description = "";
+		public int craftedCount = 1;
+		public int maxStackSize = 64;
+		public int durability;
+		public boolean shimmers;
+		public boolean heldLikeTool;
+		public double attackDamage;
+		public double attackSpeed = 4;
+		public String toolType = "none";
+		public double miningSpeed = 1;
+		public String wearSlot = "none";
+		public double armorPoints;
+		public @Nullable Food food;
+		public String itemTexture = "";
+		public List<Texture> textures = List.of();
+		public @Nullable BlockTextures block;
+		public List<EntityDefinition> entities = List.of();
+		public String script = "";
+	}
+
+	public static class Food {
+		public int nutrition;
+		public double saturation;
+		public boolean alwaysEdible;
+		public double eatSeconds = 1.6;
+	}
+
+	public static class Texture {
+		public String id = "";
+		public List<PaletteEntry> palette = List.of();
+		public List<String> rows = List.of();
+	}
+
+	public static class PaletteEntry {
+		public String symbol = "";
+		public String color = "";
+	}
+
+	public static class BlockTextures {
+		public String topTexture = "";
+		public String sideTexture = "";
+		public String bottomTexture = "";
+	}
+
+	public static class EntityDefinition {
+		public String id = "";
+		public String texture = "";
+		public double width = 0.5;
+		public double height = 0.5;
+		public double gravity;
+		public double drag;
+		public double bounciness;
+		public boolean floatsOnWater;
+		public double lifetimeSeconds = 60;
+		public boolean glowsInTheDark;
+		public @Nullable String lineColor;
+	}
+
+	/** Finds the names of the script's functions. */
+	public void readScriptFunctions() {
+		scriptFunctions = new HashSet<>();
+		Matcher matcher = FUNCTION_PATTERN.matcher(definition.script);
+		while (matcher.find()) {
+			scriptFunctions.add(matcher.group(1));
+		}
+	}
+
+	public boolean hasFunction(String name) {
+		return scriptFunctions.contains(name);
+	}
+
+	public @Nullable EntityDefinition findEntity(String entityId) {
+		for (EntityDefinition entity : definition.entities) {
+			if (entity.id.equals(entityId)) {
+				return entity;
+			}
+		}
+		return null;
+	}
+}

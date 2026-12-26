@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from artRenderer import drawTexture, sheetAsBase64
+from demoInventions import bobberRod, plankPaddle, sproutCrate
 from inventionFormat import findProblems
 from recipe import isValidRecipe, makeRecipeKey
 from recipeBook import RecipeBook
@@ -41,7 +42,8 @@ class FakeInventor:
         self.inventCount = 0
         self.shouldFail = False
 
-    def invent(self, recipe):
+    def invent(self, recipe, inventedIngredients):
+        self.inventedIngredients = inventedIngredients
         self.inventCount += 1
         time.sleep(0.1)
         if self.shouldFail:
@@ -99,6 +101,18 @@ class WorkshopTest(unittest.TestCase):
         changes = self.client.get(f"/inventions?after={invention['changeNumber']}").get_json()["inventions"]
         self.assertEqual(2, changes[0]["revision"])
 
+    def testInventorIsToldAboutInventedIngredients(self):
+        invention = self.requestUntilDone(planksAndStick)["invention"]
+        ingredient = f"inventionmod:invention/{invention['id']}"
+        self.requestUntilDone([[ingredient, ingredient]])
+        self.assertIn(paddle["name"], self.inventor.inventedIngredients[ingredient])
+
+    def testBookKeepsItsIdentity(self):
+        firstAnswer = self.client.get("/inventions").get_json()
+        sameBook = RecipeBook(str(Path(self.folder.name) / "test.db"))
+        self.assertEqual(firstAnswer["bookId"], sameBook.bookId)
+        sameBook.connection.close()
+
     def testDailyLimit(self):
         for number in range(4):
             self.assertEqual("ready", self.requestUntilDone([[f"minecraft:item{number}"]])["status"])
@@ -126,6 +140,10 @@ class RecipeTest(unittest.TestCase):
 class FormatTest(unittest.TestCase):
     def testUsableInvention(self):
         self.assertEqual([], findProblems(paddle))
+
+    def testDemoInventionsAreUsable(self):
+        for invention in [plankPaddle, bobberRod, sproutCrate]:
+            self.assertEqual([], findProblems(invention))
 
     def testProblemsAreFound(self):
         broken = copy.deepcopy(paddle)

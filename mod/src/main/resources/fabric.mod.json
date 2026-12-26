@@ -1,0 +1,21 @@
+{
+	"schemaVersion": 1,
+	"id": "inventionmod",
+	"version": "${version}",
+	"name": "Invention Mod",
+	"description": "Craft something that does not exist, press Invent, and it exists for everyone.",
+	"authors": ["Isaac"],
+	"license": "All-Rights-Reserved",
+	"environment": "*",
+	"accessWidener": "inventionmod.classtweaker",
+	"entrypoints": {
+		"main": ["inventionmod.InventionMod"],
+		"client": ["inventionmod.client.InventionModClient"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4.1",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

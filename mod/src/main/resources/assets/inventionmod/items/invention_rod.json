@@ -1,0 +1,7 @@
+{
+	"model": {
+		"type": "minecraft:special",
+		"base": "minecraft:item/handheld_rod",
+		"model": { "type": "inventionmod:invention" }
+	}
+}

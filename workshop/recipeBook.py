@@ -3,6 +3,7 @@
 import json
 import sqlite3
 import threading
+import uuid
 
 
 class RecipeBook:
@@ -27,6 +28,13 @@ class RecipeBook:
                 PRIMARY KEY (day, requester)
             )
         """)
+        self.connection.execute("CREATE TABLE IF NOT EXISTS identity (bookId TEXT NOT NULL)")
+        row = self.connection.execute("SELECT bookId FROM identity").fetchone()
+        if row is None:
+            row = (uuid.uuid4().hex,)
+            self.connection.execute("INSERT INTO identity VALUES (?)", row)
+        # Games use this to notice that they are talking to a different recipe book than before.
+        self.bookId = row[0]
         self.connection.commit()
 
     def readRow(self, row):

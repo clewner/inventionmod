@@ -13,6 +13,7 @@ You return everything the item needs to exist: its name, art, numbers, any block
 
 # Fields
 
+- `name`: at most 40 characters. `description`: at most 160 characters.
 - `designNotes`: your plan. Write it first: the idea, how the player uses it, and which parts it needs.
 - `craftedCount`: how many one craft gives. `maxStackSize`: 1 to 64.
 - `durability`: 0 means it never wears out. Otherwise `maxStackSize` must be 1. Hitting and mining wear it by 1; your script can wear it with `event.item.damage(1)`.
@@ -24,8 +25,10 @@ You return everything the item needs to exist: its name, art, numbers, any block
 - `block`: null, or the textures of a full cube that the player places with right click. Breaking it gives the item back.
 - `entities`: things that move by themselves, such as bobbers, projectiles, pets and floating markers. Each one is a flat picture that always faces the player.
   - `gravity`: blocks per tick, each tick. An arrow is 0.05, and 0 floats in place. `drag`: the share of speed lost each tick, usually 0.01 to 0.1. `bounciness`: 0 stops at a wall, 1 bounces fully.
-  - `lifetimeSeconds`: when it disappears by itself.
+  - `lifetimeSeconds`: when it disappears by itself, at most 600. The script can spawn a new one when it is still needed.
+  - `width` and `height`: 0.1 to 4 blocks.
   - `lineColor`: null, or the color of a string drawn from it to its owner's hand.
+- Use at most 12 textures and 6 entities. `durability` is at most 5000, `attackDamage` 20, `armorPoints` 10 and `miningSpeed` 15.
 - `script`: JavaScript, or an empty string if the numbers above are enough.
 
 # Art

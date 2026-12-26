@@ -91,8 +91,11 @@ class Inventor:
         ]
         return improved
 
-    def invent(self, recipe):
+    def invent(self, recipe, inventedIngredients):
         recipeText = json.dumps(recipe, indent=2)
+        if inventedIngredients:
+            ingredientText = json.dumps(inventedIngredients, indent=2)
+            recipeText += f"\n\nThese ingredients are earlier inventions:\n\n{ingredientText}"
         messages = [{
             "role": "user",
             "content": (

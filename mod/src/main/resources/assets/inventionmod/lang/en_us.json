@@ -1,0 +1,12 @@
+{
+	"item.inventionmod.invention": "Unknown Invention",
+	"block.inventionmod.invention_block": "Unknown Invention",
+	"entity.inventionmod.invention_entity": "Unknown Invention",
+	"inventionmod.button.invent": "Invent!",
+	"inventionmod.button.inventing": "Inventing...",
+	"inventionmod.button.tooltip": "Nothing is made like this yet. Press to invent what it makes, for everyone.",
+	"inventionmod.invented": "%s invented the %s! %s",
+	"inventionmod.failed": "The invention did not work out: %s",
+	"inventionmod.failed.workshop": "The workshop cannot be reached.",
+	"inventionmod.failed.changed": "The items in the grid changed."
+}

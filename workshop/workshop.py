@@ -13,6 +13,7 @@ from recipe import isValidRecipe, makeRecipeKey
 logger = logging.getLogger("workshop")
 highestRepairCount = 3
 changesPerPage = 100
+inventionPrefix = "inventionmod:invention/"
 
 
 def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayForOneAddress=30):
@@ -32,9 +33,21 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
         }
         return recipeBook.tryToUse(today, limits)
 
+    def findInventedIngredients(recipe):
+        """An invention can be an ingredient too, and the inventor needs to know what it is."""
+        ingredients = {}
+        for row in recipe:
+            for item in row:
+                if item.startswith(inventionPrefix):
+                    invention = recipeBook.findById(item.removeprefix(inventionPrefix))
+                    if invention is not None:
+                        definition = invention["definition"]
+                        ingredients[item] = f"{definition['name']}: {definition['description']}"
+        return ingredients
+
     def inventInBackground(recipeKey, recipe):
         try:
-            definition = inventor.invent(recipe)
+            definition = inventor.invent(recipe, findInventedIngredients(recipe))
             recipeBook.add(recipeKey, uuid.uuid4().hex[:12], definition)
         except Exception:
             logger.exception("Could not invent %s", recipeKey)
@@ -81,7 +94,7 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
     @application.get("/inventions")
     def listInventions():
         changeNumber = request.args.get("after", default=0, type=int)
-        return jsonify(inventions=recipeBook.listChangesAfter(changeNumber, changesPerPage))
+        return jsonify(bookId=recipeBook.bookId, inventions=recipeBook.listChangesAfter(changeNumber, changesPerPage))
 
     @application.post("/inventions/<inventionId>/problems")
     def reportProblem(inventionId):

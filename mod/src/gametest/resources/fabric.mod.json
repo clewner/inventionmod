@@ -1,0 +1,11 @@
+{
+	"schemaVersion": 1,
+	"id": "inventionmod-test",
+	"version": "1.0.0",
+	"name": "Invention Mod Test",
+	"environment": "*",
+	"entrypoints": {
+		"fabric-gametest": ["inventionmod.test.SharingTest"],
+		"fabric-client-gametest": ["inventionmod.test.InventingTest"]
+	}
+}

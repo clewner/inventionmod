@@ -61,6 +61,8 @@ public class InventionScript {
 		gameCallCount = 0;
 		isRunning = true;
 		Context context = SANDBOX.enterContext();
+		// One script can cause another to run, for example when it hurts a creature that wears an invention.
+		Object outerScript = context.getThreadLocal(InventionScript.class);
 		try {
 			context.putThreadLocal(InventionScript.class, this);
 			return action.run(context);
@@ -73,6 +75,11 @@ public class InventionScript {
 		} catch (StackOverflowError error) {
 			throw new ScriptProblem("The script called itself too many times.");
 		} finally {
+			if (outerScript == null) {
+				context.removeThreadLocal(InventionScript.class);
+			} else {
+				context.putThreadLocal(InventionScript.class, outerScript);
+			}
 			Context.exit();
 			isRunning = false;
 		}
