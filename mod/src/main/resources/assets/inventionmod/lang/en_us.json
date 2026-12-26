@@ -4,10 +4,17 @@
 	"entity.inventionmod.invention_entity": "Unknown Invention",
 	"inventionmod.button.invent": "Invent!",
 	"inventionmod.button.inventing": "Inventing...",
-	"inventionmod.button.tooltip": "Nothing is made like this yet. Press to invent what it makes, for everyone.",
-	"inventionmod.invented": "%s invented the %s! %s",
+	"inventionmod.button.tooltip": "Nothing is made like this yet. Press to invent what it makes. Only you will be told.",
+	"inventionmod.invented": "You invented the %s! %s",
 	"inventionmod.failed": "The invention with %s did not work out: %s",
 	"inventionmod.failed.busy": "You can wait for %s inventions at once.",
 	"inventionmod.failed.workshop": "The workshop cannot be reached.",
-	"inventionmod.failed.changed": "The items in the grid changed."
+	"inventionmod.failed.changed": "The items in the grid changed.",
+	"block.inventionmod.inventing_table": "Inventing Table",
+	"inventionmod.button.cost": "Costs %s %s and %s levels.",
+	"inventionmod.button.too_little": "You do not have that yet.",
+	"inventionmod.cost.levels": "%s levels",
+	"inventionmod.failed.cost": "You cannot pay for it.",
+	"inventionmod.paid_back": "You got back what you paid.",
+	"inventionmod.known": "This recipe existed already, so it cost you nothing."
 }

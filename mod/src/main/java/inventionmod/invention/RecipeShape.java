@@ -1,6 +1,10 @@
 package inventionmod.invention;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -32,6 +36,16 @@ public class RecipeShape {
 		String normalText = joinRows(rows);
 		String mirroredText = joinRows(mirroredRows);
 		return normalText.compareTo(mirroredText) <= 0 ? normalText : mirroredText;
+	}
+
+	/** The same as makeRecipeFingerprint in recipe.py in the workshop. */
+	public static String makeFingerprint(String recipeKey) {
+		try {
+			MessageDigest digest = MessageDigest.getInstance("SHA-256");
+			return HexFormat.of().formatHex(digest.digest(recipeKey.getBytes(StandardCharsets.UTF_8)));
+		} catch (NoSuchAlgorithmException problem) {
+			throw new IllegalStateException("Every Java has SHA-256", problem);
+		}
 	}
 
 	private static String joinRows(List<List<String>> rows) {

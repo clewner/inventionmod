@@ -1,6 +1,8 @@
 package inventionmod;
 
 import com.mojang.serialization.Codec;
+import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
+import net.fabricmc.fabric.api.menu.v1.ExtendedMenuType;
 import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponentType;
@@ -11,7 +13,11 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
@@ -20,6 +26,9 @@ import inventionmod.block.InventedBlockEntity;
 import inventionmod.entity.InventedEntity;
 import inventionmod.invention.InventedRecipe;
 import inventionmod.item.InventedItem;
+import inventionmod.table.InventingCost;
+import inventionmod.table.InventingMenu;
+import inventionmod.table.InventingTableBlock;
 
 /**
  * Minecraft fixes its lists of items, blocks and entities when it starts.
@@ -60,6 +69,19 @@ public class ModContent {
 			.updateInterval(1)
 			.build(ENTITY_KEY);
 
+	public static final InventingTableBlock INVENTING_TABLE = new InventingTableBlock(BlockBehaviour.Properties.of()
+			.setId(ResourceKey.create(Registries.BLOCK, InventionMod.id("inventing_table")))
+			.strength(2.5F)
+			.sound(BlockSoundSets.WOOD));
+
+	private static final ResourceKey<Item> INVENTING_TABLE_ITEM_KEY =
+			ResourceKey.create(Registries.ITEM, InventionMod.id("inventing_table"));
+	public static final BlockItem INVENTING_TABLE_ITEM = new BlockItem(INVENTING_TABLE,
+			new Item.Properties().setId(INVENTING_TABLE_ITEM_KEY).useBlockDescriptionPrefix());
+
+	public static final ExtendedMenuType<InventingMenu, InventingCost> INVENTING_MENU =
+			new ExtendedMenuType<>(InventingMenu::new, InventingCost.CODEC);
+
 	public static void register() {
 		Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, InventionMod.id("invention_id"), INVENTION_ID);
 		Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, InventionMod.id("invention_data"), INVENTION_DATA);
@@ -67,6 +89,11 @@ public class ModContent {
 		Registry.register(BuiltInRegistries.BLOCK, InventionMod.id("invention_block"), BLOCK);
 		Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, InventionMod.id("invention_block"), BLOCK_ENTITY);
 		Registry.register(BuiltInRegistries.ENTITY_TYPE, ENTITY_KEY, ENTITY);
+		Registry.register(BuiltInRegistries.BLOCK, InventionMod.id("inventing_table"), INVENTING_TABLE);
+		Registry.register(BuiltInRegistries.ITEM, INVENTING_TABLE_ITEM_KEY, INVENTING_TABLE_ITEM);
+		Registry.register(BuiltInRegistries.MENU, InventionMod.id("inventing_table"), INVENTING_MENU);
+		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS)
+				.register(output -> output.insertAfter(Items.CRAFTING_TABLE, INVENTING_TABLE_ITEM));
 		Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, InventionMod.id("invented"), InventedRecipe.SERIALIZER);
 	}
 }

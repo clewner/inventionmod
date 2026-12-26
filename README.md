@@ -1,6 +1,6 @@
 # Invention Mod
 
-Put items in a crafting grid that make nothing, press **Invent!**, and an AI decides what they make. It writes the
+Put items that make nothing in the grid of an inventing table, pay for it, press **Invent!**, and an AI decides what they make. It writes the
 item's idea, art and behaviour. Everyone whose game uses the same workshop then gets the same thing from that recipe.
 
 There are two parts:
@@ -24,7 +24,7 @@ You need Python 3.10 or newer.
     .venv/bin/pip install -r requirements.txt
 
 To try the mod without AI and without cost, start the demo. It only knows three inventions: recipes with string make a
-fishing rod, recipes with dirt make a crate, and everything else makes a paddle.
+fishing rod, recipes with dirt make a crate, and everything else makes a paddle. Rotten flesh always fails.
 
     .venv/bin/python demoWorkshop.py
 
@@ -40,6 +40,26 @@ keep their flat pictures. To give those a body too, stop the workshop, run this 
 
 It asks Claude once or more for each older invention that has things moving in the world, so it costs money. It tells
 you how many there are, and waits for your yes, before it starts.
+
+## The inventing table
+
+Inventing only works at an inventing table. Everything that was invented can be made at a normal crafting table, for free:
+
+    gold ingot   book             gold ingot
+    diamond      crafting table   diamond
+    obsidian     obsidian         obsidian
+
+Each invention costs 1 diamond, which goes into the slot next to the button, and 5 levels. The player gets both back
+if the invention fails, or if the recipe turns out to exist already. In creative mode it is free. To change the price,
+edit `inventingItem`, `inventingItemCount` and `inventingLevels` in `config/inventionmod.json` and start the world again.
+
+## Secrets
+
+Only the player who invents something is told about it. Other players find out when they see it, and have to work out
+the recipe themselves. A player's game only hears about an invention once the player comes across it, and never gets
+the recipe. The workshop sends fingerprints of recipes to the computers that run a world. A fingerprint cannot be read,
+but someone who can program could try many recipes against it. The names and scripts are readable there, in
+`config/inventionmod-inventions.json`.
 
 ## Share with everyone
 
@@ -66,7 +86,7 @@ Building needs Java 25. The game tests need `demoWorkshop.py` to be running, fre
     cd mod
     ./gradlew assemble            # makes build/libs/inventionmod-0.1.0.jar
     ./gradlew test                # the script engine
-    ./gradlew runClientGameTest   # plays through three inventions in the real game
+    ./gradlew runClientGameTest   # plays through inventing and paying in the real game
     ./gradlew runGameTest         # a server receives the paddle that the client invented
 
     cd ../workshop
@@ -75,4 +95,3 @@ Building needs Java 25. The game tests need `demoWorkshop.py` to be running, fre
 ## Limits
 
 - Invented armor protects, but does not show on the player's body.
-- All inventions are sent to each player who joins, so a very large recipe book makes joining slower.

@@ -12,6 +12,9 @@ import org.jspecify.annotations.Nullable;
 public class Invention {
 	private static final Pattern FUNCTION_PATTERN = Pattern.compile("\\bfunction\\s+(\\w+)");
 
+	/** A fingerprint of the recipe. A grid can be compared with it, but the recipe cannot be read from it. */
+	public String recipeFingerprint = "";
+	/** The readable recipe. Only files and workshops from before the fingerprints still have it. */
 	public String recipeKey = "";
 	public String id = "";
 	public int revision;
@@ -20,6 +23,14 @@ public class Invention {
 
 	/** Which functions the script has. Players' games get this instead of the script itself. */
 	public Set<String> scriptFunctions = new HashSet<>();
+
+	/** Replaces a readable recipe with its fingerprint. */
+	public void hideRecipe() {
+		if (!recipeKey.isEmpty()) {
+			recipeFingerprint = RecipeShape.makeFingerprint(recipeKey);
+			recipeKey = "";
+		}
+	}
 
 	public static class Definition {
 		public String name = "";

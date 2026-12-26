@@ -1,0 +1,18 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"key": {
+		"G": "minecraft:gold_ingot",
+		"B": "minecraft:book",
+		"D": "minecraft:diamond",
+		"C": "minecraft:crafting_table",
+		"O": "minecraft:obsidian"
+	},
+	"pattern": [
+		"GBG",
+		"DCD",
+		"OOO"
+	],
+	"result": {
+		"id": "inventionmod:inventing_table"
+	}
+}

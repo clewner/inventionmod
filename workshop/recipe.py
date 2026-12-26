@@ -1,5 +1,6 @@
 """Checks a recipe that a game sent, and turns it into the key it is stored under."""
 
+import hashlib
 import re
 
 itemPattern = re.compile(r"#?[a-z0-9_.-]{1,64}:[a-z0-9_./-]{1,100}")
@@ -46,3 +47,8 @@ def makeRecipeKey(recipe):
     normalText = "/".join(",".join(row) for row in rows)
     mirroredText = "/".join(",".join(row) for row in mirroredRows)
     return min(normalText, mirroredText)
+
+
+def makeRecipeFingerprint(recipeKey):
+    """A game can compare a crafting grid with this, but nobody can read the recipe from it."""
+    return hashlib.sha256(recipeKey.encode("utf-8")).hexdigest()

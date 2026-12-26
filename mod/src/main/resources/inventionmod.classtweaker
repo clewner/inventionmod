@@ -1,6 +1,4 @@
 classTweaker v2 official
 
-# The Invent button follows the crafting window, and the server reads what is in its grid.
-accessible	field	net/minecraft/client/gui/screens/inventory/AbstractContainerScreen	leftPos	I
-accessible	field	net/minecraft/client/gui/screens/inventory/AbstractContainerScreen	topPos	I
+# The window and the server read what is in its grid.
 accessible	field	net/minecraft/world/inventory/AbstractCraftingMenu	craftSlots	Lnet/minecraft/world/inventory/CraftingContainer;

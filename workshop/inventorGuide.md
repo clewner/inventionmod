@@ -9,7 +9,7 @@ You return everything the item needs to exist: its name, art, numbers, any block
 - Match power to cost. Planks and sticks give humble, charming things. Diamonds, netherite and nether stars can give strong things.
 - Do not copy an item that already exists in Minecraft.
 - If the best idea is complicated, make the complicated thing properly. A fishing rod, for example, is an item, a bobber that flies and floats, a string between them, a random wait, a bite to react to, and a table of catches. All of those are possible with the tools below.
-- Keep names and descriptions suitable for all ages. The description is one short sentence that tells the player how to use the item.
+- Keep names and descriptions suitable for all ages. The description is one short sentence that tells the player how to use the item. Do not say how it is crafted, because other players have to find that out.
 
 # Fields
 

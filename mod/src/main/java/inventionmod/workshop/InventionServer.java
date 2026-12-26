@@ -3,8 +3,10 @@ package inventionmod.workshop;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -13,6 +15,7 @@ import java.util.stream.Collectors;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -22,6 +25,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.AbstractCraftingMenu;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.RecipeType;
 import org.jspecify.annotations.Nullable;
@@ -34,24 +38,31 @@ import inventionmod.invention.RecipeShape;
 import inventionmod.network.InventionPackets.InventAnswer;
 import inventionmod.network.InventionPackets.InventRequest;
 import inventionmod.network.InventionPackets.InventionInfo;
+import inventionmod.network.InventionPackets.InventionQuestion;
+import inventionmod.table.InventingCost;
+import inventionmod.table.InventingMenu;
 
-/** The game server's side of inventing: it asks the workshop, and tells the players what is new. */
+/** The game server's side of inventing: it asks the workshop, and tells each player only what they came across. */
 public class InventionServer {
 	private static final Gson GSON = new Gson();
 	private static final int TICKS_BETWEEN_UPDATES = 20 * 20;
 	private static final int SECONDS_BETWEEN_QUESTIONS = 3;
 	private static final int MOST_QUESTIONS = 200;
 	private static final int MOST_REQUESTS_FOR_ONE_PLAYER = 10;
+	private static final int MOST_SEEN_BY_ONE_PLAYER = 10_000;
 	private static final String SAVED_FILE_NAME = "inventionmod-inventions.json";
 
 	private static WorkshopConnection workshop = new WorkshopConnection(new ModSettings().workshopAddress);
+	private static InventingCost cost = new InventingCost(Items.DIAMOND, 1, 5);
 	private static String bookId = "";
 	private static long lastChangeNumber;
 	private static boolean isUpdating;
 	private static final Set<WaitingRequest> WAITING_REQUESTS = new HashSet<>();
+	/** The ids of the inventions that each player came across since joining. */
+	private static final Map<UUID, Set<String>> SEEN_INVENTIONS = new HashMap<>();
 
 	/** One recipe that one player is waiting for. A player can wait for several at once. */
-	private record WaitingRequest(UUID playerId, String playerName, String recipeKey, String ingredientNames) {
+	private record WaitingRequest(UUID playerId, String recipeKey) {
 	}
 
 	private static class SavedInventions {
@@ -60,29 +71,38 @@ public class InventionServer {
 		List<Invention> inventions = List.of();
 	}
 
+	public static InventingCost cost() {
+		return cost;
+	}
+
 	public static void register() {
+		PaidInvention.register();
 		ServerLifecycleEvents.SERVER_STARTING.register(InventionServer::start);
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
 			InventionLibrary.SERVER.clear();
 			ScriptRunner.clear();
 			WAITING_REQUESTS.clear();
+			SEEN_INVENTIONS.clear();
 		});
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
 			if (server.getTickCount() % TICKS_BETWEEN_UPDATES == 1) {
 				askForChanges(server);
 			}
 		});
-		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
-			for (Invention invention : InventionLibrary.SERVER.all()) {
-				ServerPlayNetworking.send(handler.player, InventionInfo.of(invention));
-			}
-		});
+		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> continueWaiting(handler.player));
+		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, isAlive) -> continueWaiting(newPlayer));
+		ServerPlayConnectionEvents.DISCONNECT.register(
+				(handler, server) -> SEEN_INVENTIONS.remove(handler.player.getUUID()));
+		ServerPlayNetworking.registerGlobalReceiver(InventionQuestion.TYPE,
+				(question, context) -> explain(context.player(), question.inventionId()));
 		ServerPlayNetworking.registerGlobalReceiver(InventRequest.TYPE,
 				(request, context) -> handleRequest(context.player(), request));
 	}
 
 	private static void start(MinecraftServer server) {
-		String address = ModSettings.load().workshopAddress;
+		ModSettings settings = ModSettings.load();
+		String address = settings.workshopAddress;
+		cost = settings.readCost();
 		workshop = new WorkshopConnection(address);
 		ScriptRunner.listenForProblems((invention, problem) -> workshop.reportProblem(invention, problem));
 		bookId = "";
@@ -91,19 +111,34 @@ public class InventionServer {
 		loadSavedInventions(address);
 	}
 
+	/** Tells one player's game what an invention looks like, because the player came across it. */
+	private static void explain(ServerPlayer player, String inventionId) {
+		Set<String> seenIds = SEEN_INVENTIONS.computeIfAbsent(player.getUUID(), playerId -> new HashSet<>());
+		if (seenIds.size() >= MOST_SEEN_BY_ONE_PLAYER || !seenIds.add(inventionId)) {
+			return;
+		}
+		Invention invention = InventionLibrary.SERVER.findById(inventionId);
+		if (invention != null) {
+			ServerPlayNetworking.send(player, InventionInfo.of(invention));
+		}
+	}
+
 	/** Adds an invention to this game, or replaces it with a newer revision. */
 	public static void learn(MinecraftServer server, Invention invention) {
 		Invention known = InventionLibrary.SERVER.findById(invention.id);
 		if (known != null && known.revision >= invention.revision) {
 			return;
 		}
+		invention.hideRecipe();
 		invention.readScriptFunctions();
 		InventionLibrary.SERVER.add(invention);
 		ScriptRunner.load(invention);
 
 		InventionInfo info = InventionInfo.of(invention);
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-			ServerPlayNetworking.send(player, info);
+			if (SEEN_INVENTIONS.getOrDefault(player.getUUID(), Set.of()).contains(invention.id)) {
+				ServerPlayNetworking.send(player, info);
+			}
 			// Someone may have this recipe in the grid already, so let the grid look again.
 			if (player.containerMenu instanceof AbstractCraftingMenu menu) {
 				menu.slotsChanged(menu.craftSlots);
@@ -151,32 +186,55 @@ public class InventionServer {
 	private static void handleRequest(ServerPlayer player, InventRequest request) {
 		MinecraftServer server = player.level().getServer();
 		boolean isSameMenu = player.containerMenu.containerId == request.containerId();
-		if (!isSameMenu || !(player.containerMenu instanceof AbstractCraftingMenu menu)) {
+		if (!isSameMenu || !(player.containerMenu instanceof InventingMenu menu)) {
 			ServerPlayNetworking.send(player, new InventAnswer(request.recipeKey()));
 			return;
 		}
 
 		CraftingInput input = menu.craftSlots.asCraftInput();
-		WaitingRequest waiting = new WaitingRequest(
-				player.getUUID(), player.getScoreboardName(), request.recipeKey(), listIngredients(input));
 		boolean isSameRecipe = RecipeShape.makeKey(input).equals(request.recipeKey());
 		boolean alreadyMakesSomething = server.getRecipeManager()
 				.getRecipeFor(RecipeType.CRAFTING, input, player.level()).isPresent();
 		if (input.isEmpty() || !isSameRecipe || alreadyMakesSomething) {
-			finish(server, waiting, Component.translatable("inventionmod.failed.changed"));
+			refuse(player, request, input, Component.translatable("inventionmod.failed.changed"));
 			return;
 		}
+		WaitingRequest waiting = new WaitingRequest(player.getUUID(), request.recipeKey());
 		if (WAITING_REQUESTS.contains(waiting)) {
 			return;
 		}
 		long requestCount = WAITING_REQUESTS.stream()
 				.filter(other -> other.playerId().equals(player.getUUID())).count();
 		if (requestCount >= MOST_REQUESTS_FOR_ONE_PLAYER) {
-			finish(server, waiting, Component.translatable("inventionmod.failed.busy", MOST_REQUESTS_FOR_ONE_PLAYER));
+			refuse(player, request, input, Component.translatable("inventionmod.failed.busy", MOST_REQUESTS_FOR_ONE_PLAYER));
 			return;
 		}
+		if (!menu.canPay(player)) {
+			refuse(player, request, input, Component.translatable("inventionmod.failed.cost"));
+			return;
+		}
+
+		int paidLevels = player.hasInfiniteMaterials() ? 0 : cost.levels();
+		PaidInvention paidInvention = new PaidInvention(request.recipeKey(), RecipeShape.readRows(input),
+				listIngredients(input), menu.takePayment(player), paidLevels);
+		paidInvention.rememberFor(player);
 		WAITING_REQUESTS.add(waiting);
-		askWorkshop(server, waiting, RecipeShape.readRows(input), 1);
+		askWorkshop(server, waiting, paidInvention, 1, true);
+	}
+
+	private static void refuse(ServerPlayer player, InventRequest request, CraftingInput input, Component problem) {
+		ServerPlayNetworking.send(player, new InventAnswer(request.recipeKey()));
+		player.sendSystemMessage(Component.translatable("inventionmod.failed", listIngredients(input), problem));
+	}
+
+	/** The player is back, and may have paid for inventions that were not ready before. */
+	private static void continueWaiting(ServerPlayer player) {
+		for (PaidInvention paidInvention : PaidInvention.listOf(player)) {
+			WaitingRequest waiting = new WaitingRequest(player.getUUID(), paidInvention.recipeKey());
+			if (WAITING_REQUESTS.add(waiting)) {
+				askWorkshop(player.level().getServer(), waiting, paidInvention, 1, false);
+			}
+		}
 	}
 
 	/** With several inventions at once, a message has to say which one it is about. */
@@ -188,43 +246,69 @@ public class InventionServer {
 				.collect(Collectors.joining(", "));
 	}
 
-	/** Asks again every few seconds, because inventing takes the workshop a minute or two. */
-	private static void askWorkshop(MinecraftServer server, WaitingRequest waiting, List<List<String>> recipe, int questionNumber) {
-		workshop.requestInvention(recipe).whenCompleteAsync((answer, problem) -> {
+	/**
+	 * Asks again every few seconds, because inventing takes the workshop a minute or two.
+	 * If a new request is answered right away, then the recipe already existed and costs nothing.
+	 */
+	private static void askWorkshop(MinecraftServer server, WaitingRequest waiting, PaidInvention paidInvention,
+			int questionNumber, boolean isNewRequest) {
+		workshop.requestInvention(paidInvention.recipe()).whenCompleteAsync((answer, problem) -> {
 			// The world may have been closed in the meantime. The workshop still finishes the invention.
 			if (!WAITING_REQUESTS.contains(waiting) || !server.isRunning()) {
 				return;
 			}
 			if (problem != null || answer == null) {
 				InventionMod.LOGGER.warn("Could not reach the workshop", problem);
-				finish(server, waiting, Component.translatable("inventionmod.failed.workshop"));
+				failAndPayBack(server, waiting, paidInvention, Component.translatable("inventionmod.failed.workshop"));
 			} else if (answer.status.equals("ready") && answer.invention != null) {
 				learn(server, answer.invention);
-				if (questionNumber > 1) {
-					Invention.Definition definition = answer.invention.definition;
-					server.getPlayerList().broadcastSystemMessage(Component.translatable(
-							"inventionmod.invented", waiting.playerName(), definition.name, definition.description), false);
-				}
-				finish(server, waiting, null);
+				boolean existedAlready = isNewRequest && questionNumber == 1;
+				succeed(server, waiting, paidInvention, answer.invention.definition, existedAlready);
 			} else if (answer.status.equals("inventing") && questionNumber < MOST_QUESTIONS) {
 				CompletableFuture.delayedExecutor(SECONDS_BETWEEN_QUESTIONS, TimeUnit.SECONDS, server)
-						.execute(() -> askWorkshop(server, waiting, recipe, questionNumber + 1));
+						.execute(() -> askWorkshop(server, waiting, paidInvention, questionNumber + 1, isNewRequest));
 			} else {
-				finish(server, waiting, Component.literal(answer.message));
+				failAndPayBack(server, waiting, paidInvention, Component.literal(answer.message));
 			}
 		}, server);
 	}
 
-	private static void finish(MinecraftServer server, WaitingRequest waiting, @Nullable Component problem) {
-		WAITING_REQUESTS.remove(waiting);
-		ServerPlayer player = server.getPlayerList().getPlayer(waiting.playerId());
+	/** Only the inventor hears about it. Everyone else has to see it being used, and find out how it is made. */
+	private static void succeed(MinecraftServer server, WaitingRequest waiting, PaidInvention paidInvention,
+			Invention.Definition definition, boolean existedAlready) {
+		ServerPlayer player = stopWaiting(server, waiting, paidInvention);
 		if (player == null) {
 			return;
 		}
-		ServerPlayNetworking.send(player, new InventAnswer(waiting.recipeKey()));
-		if (problem != null) {
-			player.sendSystemMessage(Component.translatable("inventionmod.failed", waiting.ingredientNames(), problem));
+		if (existedAlready) {
+			paidInvention.payBack(player);
+			player.sendSystemMessage(Component.translatable("inventionmod.known"));
+		} else {
+			player.sendSystemMessage(Component.translatable("inventionmod.invented", definition.name, definition.description));
 		}
+	}
+
+	private static void failAndPayBack(MinecraftServer server, WaitingRequest waiting, PaidInvention paidInvention, Component problem) {
+		ServerPlayer player = stopWaiting(server, waiting, paidInvention);
+		if (player == null) {
+			return;
+		}
+		player.sendSystemMessage(Component.translatable("inventionmod.failed", paidInvention.ingredientNames(), problem));
+		if (paidInvention.payBack(player)) {
+			player.sendSystemMessage(Component.translatable("inventionmod.paid_back"));
+		}
+	}
+
+	/** Returns nothing if the player is away or dead. The payment then stays saved until the player is back. */
+	private static @Nullable ServerPlayer stopWaiting(MinecraftServer server, WaitingRequest waiting, PaidInvention paidInvention) {
+		WAITING_REQUESTS.remove(waiting);
+		ServerPlayer player = server.getPlayerList().getPlayer(waiting.playerId());
+		if (player == null || !player.isAlive()) {
+			return null;
+		}
+		paidInvention.forgetFor(player);
+		ServerPlayNetworking.send(player, new InventAnswer(waiting.recipeKey()));
+		return player;
 	}
 
 	private static Path savedFile() {
@@ -242,10 +326,16 @@ public class InventionServer {
 				return;
 			}
 			bookId = saved.bookId;
+			boolean hasReadableRecipes = false;
 			for (Invention invention : saved.inventions) {
+				hasReadableRecipes |= !invention.recipeKey.isEmpty();
+				invention.hideRecipe();
 				invention.readScriptFunctions();
 				InventionLibrary.SERVER.add(invention);
 				lastChangeNumber = Math.max(lastChangeNumber, invention.changeNumber);
+			}
+			if (hasReadableRecipes) {
+				saveInventions();
 			}
 		} catch (IOException | JsonParseException problem) {
 			InventionMod.LOGGER.error("Could not read the saved inventions", problem);

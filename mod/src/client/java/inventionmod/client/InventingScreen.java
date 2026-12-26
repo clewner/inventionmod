@@ -1,0 +1,152 @@
+package inventionmod.client;
+
+import java.util.HashSet;
+import java.util.Set;
+
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.navigation.ScreenPosition;
+import net.minecraft.client.gui.screens.inventory.AbstractRecipeBookScreen;
+import net.minecraft.client.gui.screens.recipebook.CraftingRecipeBookComponent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Items;
+import org.jspecify.annotations.Nullable;
+
+import inventionmod.invention.RecipeShape;
+import inventionmod.network.InventionPackets.InventRequest;
+import inventionmod.table.InventingCost;
+import inventionmod.table.InventingMenu;
+
+/** The window of the inventing table: a crafting table with a payment slot and the Invent button. */
+public class InventingScreen extends AbstractRecipeBookScreen<InventingMenu> {
+	private static final Identifier BACKGROUND = Identifier.withDefaultNamespace("textures/gui/container/crafting_table.png");
+	private static final Identifier SLOT_FRAME = Identifier.withDefaultNamespace("container/slot");
+	private static final Identifier DIAMOND_OUTLINE = Identifier.withDefaultNamespace("container/slot/diamond");
+	private static final int BACKGROUND_SIZE = 256;
+	private static final int ENOUGH_LEVELS_COLOR = 0xFF80FF20;
+	private static final int TOO_FEW_LEVELS_COLOR = 0xFFFF6060;
+	/** The server needs a moment to answer after each change, so the button waits this long to avoid flickering. */
+	private static final int TICKS_BEFORE_SHOWING = 5;
+
+	/** The recipes that are being invented right now. Each one has its own place, so the player can start more. */
+	private static final Set<String> WAITING_RECIPES = new HashSet<>();
+
+	private Button inventButton;
+	private @Nullable Boolean tooltipSaysEnough;
+	private int ticksWithoutResult;
+
+	public InventingScreen(InventingMenu menu, Inventory inventory, Component title) {
+		super(menu, new CraftingRecipeBookComponent(menu), inventory, title);
+	}
+
+	public static void finishWaiting(String recipeKey) {
+		WAITING_RECIPES.remove(recipeKey);
+	}
+
+	public static void stopWaiting() {
+		WAITING_RECIPES.clear();
+	}
+
+	@Override
+	protected void init() {
+		super.init();
+		titleLabelX = 29;
+		tooltipSaysEnough = null;
+		inventButton = addRenderableWidget(
+				Button.builder(Component.translatable("inventionmod.button.invent"), button -> askForInvention())
+						.size(52, 16)
+						.build());
+		updateButton();
+	}
+
+	@Override
+	protected ScreenPosition getRecipeBookButtonPosition() {
+		return new ScreenPosition(leftPos + 5, height / 2 - 49);
+	}
+
+	@Override
+	public void containerTick() {
+		super.containerTick();
+		ticksWithoutResult = makesNothing() ? ticksWithoutResult + 1 : 0;
+	}
+
+	@Override
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		updateButton();
+		super.extractRenderState(graphics);
+	}
+
+	@Override
+	public void extractBackground(GuiGraphicsExtractor graphics) {
+		super.extractBackground(graphics);
+		graphics.blit(GuiPipeline.TEXTURED, BACKGROUND, leftPos, topPos, 0, 0, imageWidth, imageHeight, BACKGROUND_SIZE, BACKGROUND_SIZE);
+
+		int slotX = leftPos + InventingMenu.PAYMENT_X;
+		int slotY = topPos + InventingMenu.PAYMENT_Y;
+		graphics.blitSprite(GuiPipeline.TEXTURED, SLOT_FRAME, slotX - 1, slotY - 1, 18, 18);
+		boolean isEmpty = !menu.paymentSlot().hasItem();
+		if (isEmpty && menu.cost().item() == Items.DIAMOND) {
+			graphics.blitSprite(GuiPipeline.TEXTURED, DIAMOND_OUTLINE, slotX, slotY, 16, 16);
+		}
+	}
+
+	@Override
+	protected void extractLabels(GuiGraphicsExtractor graphics) {
+		super.extractLabels(graphics);
+		int levels = menu.cost().levels();
+		if (levels == 0 || minecraft.player.hasInfiniteMaterials()) {
+			return;
+		}
+		Component text = Component.translatable("inventionmod.cost.levels", levels);
+		int color = minecraft.player.experienceLevel >= levels ? ENOUGH_LEVELS_COLOR : TOO_FEW_LEVELS_COLOR;
+		graphics.text(font, text, imageWidth - 8 - font.width(text), titleLabelY, color, true);
+	}
+
+	private void askForInvention() {
+		String recipeKey = currentRecipeKey();
+		WAITING_RECIPES.add(recipeKey);
+		ClientPlayNetworking.send(new InventRequest(menu.containerId, recipeKey));
+	}
+
+	private String currentRecipeKey() {
+		return RecipeShape.makeKey(menu.craftSlots.asCraftInput());
+	}
+
+	private boolean makesNothing() {
+		boolean hasIngredients = menu.getInputGridSlots().stream().anyMatch(Slot::hasItem);
+		return hasIngredients && !menu.getResultSlot().hasItem();
+	}
+
+	private void updateButton() {
+		boolean isWaiting = WAITING_RECIPES.contains(currentRecipeKey());
+		boolean canPay = menu.canPay(minecraft.player);
+		inventButton.setPosition(leftPos + 118, topPos + 60);
+		inventButton.setVisible(makesNothing() && ticksWithoutResult >= TICKS_BEFORE_SHOWING);
+		inventButton.active = !isWaiting && canPay;
+		inventButton.setMessage(Component.translatable(isWaiting ? "inventionmod.button.inventing" : "inventionmod.button.invent"));
+
+		boolean hasEnough = isWaiting || canPay;
+		if (tooltipSaysEnough == null || tooltipSaysEnough != hasEnough) {
+			tooltipSaysEnough = hasEnough;
+			inventButton.setTooltip(Tooltip.create(makeTooltip(hasEnough)));
+		}
+	}
+
+	private Component makeTooltip(boolean hasEnough) {
+		InventingCost cost = menu.cost();
+		MutableComponent tooltip = Component.translatable("inventionmod.button.tooltip");
+		tooltip.append(" ").append(Component.translatable("inventionmod.button.cost",
+				cost.itemCount(), cost.item().getDefaultInstance().getHoverName(), cost.levels()));
+		if (!hasEnough) {
+			tooltip.append(" ").append(Component.translatable("inventionmod.button.too_little"));
+		}
+		return tooltip;
+	}
+}

@@ -8,12 +8,26 @@ import uuid
 
 from flask import Flask, jsonify, request
 
-from recipe import isValidRecipe, makeRecipeKey
+from recipe import isValidRecipe, makeRecipeFingerprint, makeRecipeKey
 
 logger = logging.getLogger("workshop")
 highestRepairCount = 3
 changesPerPage = 100
 inventionPrefix = "inventionmod:invention/"
+
+
+def hideRecipe(invention):
+    """What games get to see. Players have to find out the recipes by themselves, so those stay here."""
+    definition = dict(invention["definition"])
+    # The inventor's notes often talk about the ingredients.
+    definition.pop("designNotes", None)
+    return {
+        "id": invention["id"],
+        "recipeFingerprint": makeRecipeFingerprint(invention["recipeKey"]),
+        "revision": invention["revision"],
+        "changeNumber": invention["changeNumber"],
+        "definition": definition,
+    }
 
 
 def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayForOneAddress=30):
@@ -79,7 +93,7 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
         with lock:
             invention = recipeBook.findByRecipe(recipeKey)
             if invention is not None:
-                return jsonify(status="ready", invention=invention)
+                return jsonify(status="ready", invention=hideRecipe(invention))
             if recipeKey in recipesInProgress:
                 return jsonify(status="inventing")
             if recipeKey in failedRecipes:
@@ -94,7 +108,8 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
     @application.get("/inventions")
     def listInventions():
         changeNumber = request.args.get("after", default=0, type=int)
-        return jsonify(bookId=recipeBook.bookId, inventions=recipeBook.listChangesAfter(changeNumber, changesPerPage))
+        changes = recipeBook.listChangesAfter(changeNumber, changesPerPage)
+        return jsonify(bookId=recipeBook.bookId, inventions=[hideRecipe(invention) for invention in changes])
 
     @application.post("/inventions/<inventionId>/problems")
     def reportProblem(inventionId):

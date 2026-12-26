@@ -1,6 +1,12 @@
 package inventionmod.test;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.List;
+import java.util.stream.Stream;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -8,36 +14,52 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
+import net.fabricmc.fabric.api.menu.v1.ExtendedMenuProvider;
 import net.minecraft.client.gui.screens.inventory.CraftingScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.animal.cow.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.AbstractCraftingMenu;
 import net.minecraft.world.inventory.ContainerLevelAccess;
-import net.minecraft.world.inventory.CraftingMenu;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 
 import inventionmod.ModContent;
 import inventionmod.entity.InventedEntity;
+import inventionmod.invention.Invention;
+import inventionmod.invention.InventionLibrary;
+import inventionmod.item.InventionStacks;
+import inventionmod.table.InventingCost;
+import inventionmod.table.InventingMenu;
+import inventionmod.workshop.InventionServer;
+import inventionmod.client.InventingScreen;
 
 /** Plays through inventing three things in the real game. It needs workshop/demoWorkshop.py to be running. */
 public class InventingTest implements FabricClientGameTest {
 	private static final Item NOTHING = Items.AIR;
 	private static final int SECONDS_20 = 400;
+	private static final int DIAMONDS_IN_SLOT = 8;
+	private static final int LEVELS = 30;
+	private final List<String> chatMessages = new CopyOnWriteArrayList<>();
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		ClientReceiveMessageEvents.GAME.register((message, isOverlay) -> chatMessages.add(message.getString()));
 		TestWorldSave savedWorld;
 		try (TestSingleplayerContext game = context.worldBuilder()
 				.adjustSettings(settings -> settings.setGameMode(WorldCreationUiState.SelectedGameMode.SURVIVAL)).create()) {
@@ -47,22 +69,33 @@ public class InventingTest implements FabricClientGameTest {
 			game.getServer().runCommand("gamerule minecraft:spawn_mobs false");
 			game.getServer().runCommand("kill @e[type=!player]");
 
+			SecondPlayer secondPlayer = game.getServer().computeOnServer(SecondPlayer::join);
 			testNormalRecipeHasNoButton(context, game.getServer(), game.getConnection());
+			testTables(context, game.getServer(), game.getConnection());
+			testPayingBack(context, game.getServer(), game.getConnection());
 			testSeveralAtOnce(context, game.getServer(), game.getConnection());
 			testPaddle(context, game.getServer(), game.getConnection());
 			testRod(context, game.getServer(), game.getConnection());
 			testCrate(context, game.getServer(), game.getConnection());
+			testSecretsAreKept(context, game.getServer(), secondPlayer);
 		}
 
 		// Leave the world while something is being invented.
 		try (TestSingleplayerContext game = savedWorld.open()) {
 			game.getConnection().waitForChunksRender();
+			testOnlySeenInventionsAreKnown(context, game.getServer(), game.getConnection());
 			openGrid(game.getServer(), game.getConnection(), Items.COBBLESTONE, NOTHING, Items.STICK);
-			context.waitForScreen(CraftingScreen.class);
+			context.waitForScreen(InventingScreen.class);
 			context.waitTicks(10);
 			context.clickScreenButton("inventionmod.button.invent");
 			context.waitTicks(2);
 			check(!isButtonReady(context), "The recipe should be busy when the player leaves");
+			fillGrid(game.getServer(), game.getConnection(), Items.ROTTEN_FLESH, NOTHING, Items.ROTTEN_FLESH);
+			context.waitTicks(10);
+			context.clickScreenButton("inventionmod.button.invent");
+			context.waitTicks(2);
+			checkPaid(game.getServer(), game.getConnection(), 2, "before leaving");
+			chatMessages.clear();
 			fillGrid(game.getServer(), game.getConnection(), NOTHING);
 			context.setScreen(() -> null);
 			context.waitTicks(2);
@@ -70,8 +103,13 @@ public class InventingTest implements FabricClientGameTest {
 
 		try (TestSingleplayerContext game = savedWorld.open()) {
 			game.getConnection().waitForChunksRender();
+			context.waitFor(client -> chatMessages.stream().anyMatch(message -> message.startsWith("You invented the")), SECONDS_20);
+			context.waitFor(client -> chatMessages.contains("You got back what you paid."), SECONDS_20);
+			context.waitTicks(2);
+			int levels = levels(game.getServer(), game.getConnection());
+			check(levels == LEVELS - 5, "Only the invention that worked stays paid after leaving, but the player has " + levels + " levels");
 			openGrid(game.getServer(), game.getConnection(), Items.COBBLESTONE, NOTHING, NOTHING, Items.STICK);
-			context.waitForScreen(CraftingScreen.class);
+			context.waitForScreen(InventingScreen.class);
 			context.waitTicks(10);
 			check(isButtonReady(context), "The button must not stay busy after leaving the world");
 			fillGrid(game.getServer(), game.getConnection(), Items.COBBLESTONE, NOTHING, Items.STICK);
@@ -88,17 +126,126 @@ public class InventingTest implements FabricClientGameTest {
 
 	private void testNormalRecipeHasNoButton(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
 		openGrid(server, connection, Items.OAK_PLANKS, NOTHING, NOTHING, Items.OAK_PLANKS);
-		context.waitForScreen(CraftingScreen.class);
+		context.waitForScreen(InventingScreen.class);
 		context.waitTicks(20);
 		check(!isButtonVisible(context), "A normal recipe must not show the button");
+		fillGrid(server, connection, NOTHING, NOTHING, NOTHING, NOTHING);
 		context.setScreen(() -> null);
 		context.waitTicks(5);
+	}
+
+	/** The real table has to be used, and the normal crafting table must not offer inventing. */
+	private void testTables(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
+		CraftingInput tableRecipe = CraftingInput.of(3, 3, Stream.of(Items.GOLD_INGOT, Items.BOOK, Items.GOLD_INGOT, Items.DIAMOND,
+				Items.CRAFTING_TABLE, Items.DIAMOND, Items.OBSIDIAN, Items.OBSIDIAN, Items.OBSIDIAN).map(ItemStack::new).toList());
+		boolean canBeCrafted = server.computeOnServer(minecraftServer -> minecraftServer.getRecipeManager()
+				.getRecipeFor(RecipeType.CRAFTING, tableRecipe, connection.getServerLevel())
+				.filter(recipe -> recipe.value().assemble(tableRecipe).is(ModContent.INVENTING_TABLE_ITEM)).isPresent());
+		check(canBeCrafted, "The inventing table should have a recipe");
+
+		BlockPos place = server.computeOnServer(minecraftServer -> {
+			BlockPos position = connection.getServerPlayer().blockPosition().offset(0, 0, 2);
+			connection.getServerLevel().setBlockAndUpdate(position, Blocks.CRAFTING_TABLE.defaultBlockState());
+			return position;
+		});
+		context.getInput().lookAt(place);
+		context.waitTicks(3);
+		context.getInput().pressKey(options -> options.keyUse);
+		context.waitForScreen(CraftingScreen.class);
+		fillGrid(server, connection, Items.COBBLESTONE, Items.STICK, Items.COBBLESTONE);
+		context.waitTicks(20);
+		check(!isButtonVisible(context), "The crafting table must not show the button");
+		fillGrid(server, connection, NOTHING);
+		context.setScreen(() -> null);
+
+		server.runOnServer(minecraftServer -> {
+			connection.getServerLevel().setBlockAndUpdate(place, ModContent.INVENTING_TABLE.defaultBlockState());
+			ServerPlayer player = connection.getServerPlayer();
+			player.setExperienceLevels(4);
+			player.getInventory().clearContent();
+			player.getInventory().setItem(9, new ItemStack(Items.DIAMOND, 2));
+		});
+		context.waitTicks(5);
+		context.takeScreenshot("inventing_table");
+		context.getInput().pressKey(options -> options.keyUse);
+		context.waitForScreen(InventingScreen.class);
+		fillGrid(server, connection, Items.COBBLESTONE, Items.STICK, Items.COBBLESTONE);
+		context.waitTicks(10);
+		check(isButtonVisible(context) && !isButtonReady(context), "Without a diamond the button should not work");
+		context.takeScreenshot("inventing_table_unpaid");
+
+		// Shift and click puts the diamonds in their own slot.
+		server.runOnServer(minecraftServer -> {
+			ServerPlayer player = connection.getServerPlayer();
+			player.containerMenu.quickMoveStack(player, 10);
+		});
+		context.waitTicks(3);
+		check(diamondsInSlot(server, connection) == 2, "The diamonds should be in the payment slot");
+		check(!isButtonReady(context), "With 4 levels the button should not work");
+		server.runOnServer(minecraftServer -> connection.getServerPlayer().setExperienceLevels(5));
+		context.waitTicks(3);
+		check(isButtonReady(context), "With a diamond and 5 levels the button should work");
+		context.takeScreenshot("inventing_table_paid");
+
+		fillGrid(server, connection, NOTHING);
+		server.runOnServer(minecraftServer -> connection.getServerPlayer().closeContainer());
+		context.waitTicks(3);
+		int diamonds = countDiamonds(server, connection);
+		check(diamonds == 2, "Closing the table should give the 2 diamonds back, not " + diamonds);
+		server.runOnServer(minecraftServer -> {
+			connection.getServerPlayer().getInventory().clearContent();
+			connection.getServerLevel().setBlockAndUpdate(place, Blocks.AIR.defaultBlockState());
+		});
+	}
+
+	private void testPayingBack(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
+		openGrid(server, connection, Items.ROTTEN_FLESH, Items.ROTTEN_FLESH);
+		context.waitForScreen(InventingScreen.class);
+		context.waitTicks(10);
+		context.clickScreenButton("inventionmod.button.invent");
+		context.waitTicks(3);
+		checkPaid(server, connection, 1, "right after pressing");
+		context.waitFor(client -> chatMessages.stream().anyMatch(message -> message.equals("You got back what you paid.")), SECONDS_20);
+		context.waitTicks(2);
+		check(levels(server, connection) == LEVELS, "A failure should give the levels back");
+		check(countDiamonds(server, connection) == 1, "A failure should give the diamond back");
+		check(isButtonReady(context), "After a failure the player can try again");
+
+		// Another game invents something right after this game asked for changes, so this game does not know about it.
+		server.waitFor(minecraftServer -> minecraftServer.getTickCount() % 400 == 20, 500);
+		inventElsewhere("minecraft:feather");
+		context.waitTicks(60);
+		fillGrid(server, connection, Items.FEATHER);
+		context.waitTicks(10);
+		check(isButtonReady(context), "This game should not know the recipe yet");
+		context.clickScreenButton("inventionmod.button.invent");
+		waitForResult(context, "Plank Paddle");
+		context.waitTicks(2);
+		check(levels(server, connection) == LEVELS, "A recipe that existed already should not cost levels");
+		check(countDiamonds(server, connection) == 2, "A recipe that existed already should not cost a diamond");
+		fillGrid(server, connection, NOTHING);
+		server.runOnServer(minecraftServer -> {
+			connection.getServerPlayer().closeContainer();
+			connection.getServerPlayer().getInventory().clearContent();
+		});
+		context.waitTicks(3);
+	}
+
+	private static void inventElsewhere(String item) {
+		HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:8787/inventions"))
+				.header("Content-Type", "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString("{\"recipe\": [[\"" + item + "\"]]}")).build();
+		HttpClient.newHttpClient().sendAsync(request, HttpResponse.BodyHandlers.ofString()).join();
+	}
+
+	private static int countDiamonds(TestServerContext server, TestServerConnection connection) {
+		return server.computeOnServer(minecraftServer -> connection.getServerPlayer().getInventory().countItem(Items.DIAMOND));
 	}
 
 	/** The paddle, rod and crate each take the workshop a while, so all of them overlap here. */
 	private void testSeveralAtOnce(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
 		openGrid(server, connection, Items.COBBLESTONE, Items.STICK, Items.COBBLESTONE);
-		context.waitForScreen(CraftingScreen.class);
+		context.waitForScreen(InventingScreen.class);
 		context.waitTicks(10);
 		check(isButtonReady(context), "The first recipe should be ready to invent");
 		context.clickScreenButton("inventionmod.button.invent");
@@ -118,6 +265,8 @@ public class InventingTest implements FabricClientGameTest {
 		waitForResult(context, "Plank Paddle");
 		fillGrid(server, connection, Items.COBBLESTONE, Items.STRING);
 		waitForResult(context, "Bobber Rod");
+		context.waitTicks(5);
+		checkPaid(server, connection, 2, "after two inventions at once");
 		fillGrid(server, connection, NOTHING, NOTHING, NOTHING, NOTHING);
 		context.setScreen(() -> null);
 		context.waitTicks(5);
@@ -125,7 +274,7 @@ public class InventingTest implements FabricClientGameTest {
 
 	private void testPaddle(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
 		openGrid(server, connection, Items.OAK_PLANKS, NOTHING, Items.STICK, Items.OAK_PLANKS, Items.BIRCH_PLANKS);
-		context.waitForScreen(CraftingScreen.class);
+		context.waitForScreen(InventingScreen.class);
 		context.waitTicks(10);
 		context.takeScreenshot("invention_button");
 		check(isButtonVisible(context), "The button should show when the items make nothing");
@@ -155,7 +304,7 @@ public class InventingTest implements FabricClientGameTest {
 
 	private void testRod(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
 		openGrid(server, connection, Items.STICK, Items.STRING);
-		context.waitForScreen(CraftingScreen.class);
+		context.waitForScreen(InventingScreen.class);
 		context.waitTicks(10);
 		check(isButtonVisible(context), "The button should show when the items make nothing");
 		context.clickScreenButton("inventionmod.button.invent");
@@ -202,7 +351,7 @@ public class InventingTest implements FabricClientGameTest {
 
 	private void testCrate(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
 		openGrid(server, connection, Items.OAK_PLANKS, Items.DIRT);
-		context.waitForScreen(CraftingScreen.class);
+		context.waitForScreen(InventingScreen.class);
 		context.waitTicks(10);
 		check(isButtonVisible(context), "The button should show when the items make nothing");
 		context.clickScreenButton("inventionmod.button.invent");
@@ -248,6 +397,51 @@ public class InventingTest implements FabricClientGameTest {
 		check(dropsItself, "Breaking the crate should drop it");
 	}
 
+	/** The second player was there all the time, and must not have heard about any invention. */
+	private void testSecretsAreKept(ClientGameTestContext context, TestServerContext server, SecondPlayer secondPlayer) {
+		long messageCount = chatMessages.stream().filter(message -> message.startsWith("You invented the")).count();
+		check(messageCount >= 3, "The inventor should be told about each invention, but heard " + messageCount);
+		List<String> heard = server.computeOnServer(minecraftServer -> {
+			minecraftServer.getPlayerList().broadcastSystemMessage(Component.literal("Hello everyone"), false);
+			return secondPlayer.listMessages();
+		});
+		check(heard.stream().anyMatch(message -> message.contains("Hello everyone")), "The second player should hear normal messages");
+		for (String message : heard) {
+			boolean isSecret = message.contains("invented") || message.contains("InventionInfo");
+			check(!isSecret, "The second player should not have been told: " + message);
+		}
+		boolean knowsRecipe = context.computeOnClient(client -> InventionLibrary.CLIENT.all().stream()
+				.anyMatch(invention -> !invention.recipeKey.isEmpty() || !invention.recipeFingerprint.isEmpty()));
+		check(!knowsRecipe, "A player's game should not know recipes");
+	}
+
+	/** After joining again, a game knows what the player holds, and learns about other things when they appear. */
+	private void testOnlySeenInventionsAreKnown(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
+		context.waitTicks(20);
+		check(InventionLibrary.SERVER.all().size() >= 3, "The server should know every invention");
+		List<String> names = knownNames(context);
+		check(!names.contains("Bobber Rod"), "The game should not know about the rod before it is seen, but knows " + names);
+
+		server.runOnServer(minecraftServer -> {
+			Invention rod = InventionLibrary.SERVER.all().stream()
+					.filter(invention -> invention.definition.name.equals("Bobber Rod")).findFirst().orElseThrow();
+			ServerPlayer player = connection.getServerPlayer();
+			ItemEntity item = new ItemEntity(player.level(), player.getX(), player.getY() + 1, player.getZ() + 2, InventionStacks.create(rod, 1));
+			item.setNeverPickUp();
+			player.level().addFreshEntity(item);
+		});
+		context.getInput().lookAt(0, 25);
+		context.waitTicks(20);
+		names = knownNames(context);
+		check(names.contains("Bobber Rod"), "The game should know the rod once it is in view, but knows " + names);
+		context.takeScreenshot("invention_seen_for_the_first_time");
+	}
+
+	private static List<String> knownNames(ClientGameTestContext context) {
+		return context.computeOnClient(client -> InventionLibrary.CLIENT.all().stream()
+				.map(invention -> invention.definition.name).toList());
+	}
+
 	private static boolean isButtonVisible(ClientGameTestContext context) {
 		return context.computeOnClient(client -> Screens.getWidgets(client.gui.screen()).stream()
 				.anyMatch(widget -> widget.isVisible() && widget.getMessage().getString().startsWith("Invent")));
@@ -267,14 +461,48 @@ public class InventingTest implements FabricClientGameTest {
 		server.runOnServer(minecraftServer -> {
 			ServerPlayer player = connection.getServerPlayer();
 			ContainerLevelAccess access = ContainerLevelAccess.create(player.level(), player.blockPosition());
-			player.openMenu(new SimpleMenuProvider((id, inventory, owner) -> new CraftingMenu(id, inventory, access) {
+			player.openMenu(new ExtendedMenuProvider<InventingCost>() {
 				@Override
-				public boolean stillValid(net.minecraft.world.entity.player.Player someone) {
-					return true;
+				public InventingCost getScreenOpeningData(ServerPlayer openingPlayer) {
+					return InventionServer.cost();
 				}
-			}, Component.literal("Crafting")));
+
+				@Override
+				public Component getDisplayName() {
+					return Component.literal("Inventing Table");
+				}
+
+				@Override
+				public AbstractContainerMenu createMenu(int id, Inventory inventory, Player owner) {
+					return new InventingMenu(id, inventory, InventionServer.cost(), access) {
+						@Override
+						public boolean stillValid(Player someone) {
+							return true;
+						}
+					};
+				}
+			});
+			InventingMenu menu = (InventingMenu) player.containerMenu;
+			menu.paymentSlot().set(new ItemStack(Items.DIAMOND, DIAMONDS_IN_SLOT));
+			player.setExperienceLevels(LEVELS);
 		});
 		fillGrid(server, connection, items);
+	}
+
+	private static int diamondsInSlot(TestServerContext server, TestServerConnection connection) {
+		return server.computeOnServer(minecraftServer ->
+				((InventingMenu) connection.getServerPlayer().containerMenu).paymentSlot().getItem().getCount());
+	}
+
+	private static int levels(TestServerContext server, TestServerConnection connection) {
+		return server.computeOnServer(minecraftServer -> connection.getServerPlayer().experienceLevel);
+	}
+
+	private void checkPaid(TestServerContext server, TestServerConnection connection, int times, String moment) {
+		int diamonds = diamondsInSlot(server, connection);
+		int levels = levels(server, connection);
+		boolean isRight = diamonds == DIAMONDS_IN_SLOT - times && levels == LEVELS - 5 * times;
+		check(isRight, "Expected " + times + " payments " + moment + ", but there are " + diamonds + " diamonds and " + levels + " levels");
 	}
 
 	private static void fillGrid(TestServerContext server, TestServerConnection connection, Item... items) {

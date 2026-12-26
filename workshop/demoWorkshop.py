@@ -1,4 +1,6 @@
-"""A workshop without AI, for trying the mod. String makes a rod, dirt makes a crate, anything else a paddle."""
+"""A workshop without AI, for trying the mod. String makes a rod, dirt makes a crate, anything else a paddle.
+
+Rotten flesh never works, to show what happens then."""
 
 import copy
 import tempfile
@@ -13,6 +15,8 @@ from workshop import createWorkshop
 class DemoInventor:
     def invent(self, recipe, inventedIngredients):
         time.sleep(2)
+        if any("minecraft:rotten_flesh" in row for row in recipe):
+            raise RuntimeError("Nobody wants this.")
         return copy.deepcopy(pickInvention(recipe))
 
     def repair(self, invention, errorText):

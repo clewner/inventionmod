@@ -10,7 +10,7 @@ from demoInventions import bobberRod, plankPaddle, sproutCrate
 from giveBodies import giveBodies
 from inventionFormat import findProblems
 from inventor import applyArtReview, applyNewBodies
-from recipe import isValidRecipe, makeRecipeKey
+from recipe import isValidRecipe, makeRecipeFingerprint, makeRecipeKey
 from recipeBook import RecipeBook
 from workshop import createWorkshop
 
@@ -109,6 +109,17 @@ class WorkshopTest(unittest.TestCase):
         ingredient = f"inventionmod:invention/{invention['id']}"
         self.requestUntilDone([[ingredient, ingredient]])
         self.assertIn(paddle["name"], self.inventor.inventedIngredients[ingredient])
+
+    def testRecipesStaySecret(self):
+        answer = self.requestUntilDone(planksAndStick)
+        changes = self.client.get("/inventions?after=0").get_json()
+        for sent in [str(answer), str(changes)]:
+            self.assertNotIn("minecraft:", sent)
+            self.assertNotIn("designNotes", sent)
+        # This exact text is also what the game makes, see RecipeShapeTest.java.
+        self.assertEqual(
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", makeRecipeFingerprint("abc")
+        )
 
     def testBookKeepsItsIdentity(self):
         firstAnswer = self.client.get("/inventions").get_json()

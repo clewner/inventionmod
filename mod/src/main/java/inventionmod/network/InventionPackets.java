@@ -18,6 +18,7 @@ public class InventionPackets {
 
 	public static void register() {
 		PayloadTypeRegistry.serverboundPlay().register(InventRequest.TYPE, InventRequest.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(InventionQuestion.TYPE, InventionQuestion.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(InventAnswer.TYPE, InventAnswer.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(InventionInfo.TYPE, InventionInfo.CODEC);
 	}
@@ -49,7 +50,22 @@ public class InventionPackets {
 		}
 	}
 
-	/** Everything a player's game needs to show one invention. The script stays on the server. */
+	/**
+	 * The player's game came across an invention that it does not know, and asks what it looks like.
+	 * Ids are random, so a game can only ask about things that the player really came across.
+	 */
+	public record InventionQuestion(String inventionId) implements CustomPacketPayload {
+		public static final Type<InventionQuestion> TYPE = new Type<>(InventionMod.id("invention_question"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, InventionQuestion> CODEC =
+				StreamCodec.composite(ByteBufCodecs.stringUtf8(64), InventionQuestion::inventionId, InventionQuestion::new);
+
+		@Override
+		public Type<InventionQuestion> type() {
+			return TYPE;
+		}
+	}
+
+	/** Everything a player's game needs to show one invention. The script and the recipe stay on the server. */
 	public record InventionInfo(String json) implements CustomPacketPayload {
 		public static final Type<InventionInfo> TYPE = new Type<>(InventionMod.id("invention_info"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, InventionInfo> CODEC =
@@ -58,6 +74,8 @@ public class InventionPackets {
 		public static InventionInfo of(Invention invention) {
 			Invention copy = GSON.fromJson(GSON.toJson(invention), Invention.class);
 			copy.definition.script = "";
+			copy.recipeFingerprint = "";
+			copy.changeNumber = 0;
 			return new InventionInfo(GSON.toJson(copy));
 		}
 
