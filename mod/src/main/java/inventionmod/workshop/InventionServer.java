@@ -40,6 +40,7 @@ import inventionmod.network.InventionPackets.InventAnswer;
 import inventionmod.network.InventionPackets.InventRequest;
 import inventionmod.network.InventionPackets.InventionInfo;
 import inventionmod.network.InventionPackets.InventionQuestion;
+import inventionmod.screen.ScreenEffects;
 import inventionmod.table.InventingCost;
 import inventionmod.table.InventingMenu;
 
@@ -156,6 +157,7 @@ public class InventionServer {
 		invention.hideRecipe();
 		invention.readScriptFunctions();
 		InventionLibrary.SERVER.add(invention);
+		ScreenEffects.stopAllOf(invention.id);
 		ScriptRunner.load(invention);
 
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {

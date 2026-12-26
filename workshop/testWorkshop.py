@@ -4,10 +4,11 @@ import time
 import unittest
 from pathlib import Path
 
-from artRenderer import drawTexture, sheetAsBase64
+from artRenderer import drawOverlay, drawTexture, sheetAsBase64
 from bodyRenderer import drawBodies
-from demoInventions import bobberRod, plankPaddle, sproutCrate
+from demoInventions import bobberRod, lookoutScope, plankPaddle, sproutCrate
 from giveBodies import giveBodies
+from improveInvention import findByName, improveInvention
 from inventionFormat import findProblems
 from inventor import applyArtReview, applyNewBodies
 from recipe import isValidRecipe, makeRecipeFingerprint, makeRecipeKey
@@ -34,6 +35,7 @@ paddle = {
     "textures": [{"id": "paddle", "palette": [{"symbol": "a", "color": "#b8945f"}], "rows": ["a" * 8 + "." * 8] * 16}],
     "block": None,
     "entities": [],
+    "overlays": [],
     "script": "",
 }
 
@@ -205,6 +207,44 @@ def makeCreature():
     return invention, answer
 
 
+class OverlayTest(unittest.TestCase):
+    def testOverlayIsChecked(self):
+        self.assertEqual([], findProblems(lookoutScope))
+        broken = copy.deepcopy(lookoutScope)
+        broken["overlays"][0]["palette"][0]["opacity"] = 2
+        broken["overlays"][0]["rows"].pop()
+        self.assertEqual(2, len(findProblems(broken)))
+
+    def testOlderInventionHasNoOverlays(self):
+        older = copy.deepcopy(paddle)
+        older.pop("overlays")
+        self.assertEqual([], findProblems(older))
+        review = {"looksGood": False, "textures": [], "overlays": [], "models": []}
+        self.assertEqual([], applyArtReview(older, review)["overlays"])
+
+    def testOverlayIsMirroredAndLeavesTheMiddleClear(self):
+        screen = drawOverlay(lookoutScope["overlays"][0])
+        corner = (11, 10, 8, 255)
+        for position in [(0, 0), (639, 0), (0, 359), (639, 359)]:
+            self.assertEqual(corner, screen.getpixel(position))
+        self.assertEqual((150, 190, 255, 255), screen.getpixel((300, 160)))
+
+    def testImprovingKeepsTheRecipe(self):
+        class ImprovingInventor:
+            def improve(self, definition, wish):
+                return {**definition, "description": wish}
+
+        with tempfile.TemporaryDirectory() as folder:
+            recipeBook = RecipeBook(str(Path(folder) / "test.db"))
+            recipeBook.add("a:b", "scope1", lookoutScope)
+            found = findByName(recipeBook, "lookout scope ")
+            improveInvention(recipeBook, ImprovingInventor(), found[0], "Zoom more.")
+            stored = recipeBook.findByRecipe("a:b")
+            recipeBook.connection.close()
+        self.assertEqual("Zoom more.", stored["definition"]["description"])
+        self.assertEqual(2, stored["revision"])
+
+
 class BodyTest(unittest.TestCase):
     def testOldInventionGetsABody(self):
         invention, answer = makeCreature()
@@ -238,7 +278,7 @@ class BodyTest(unittest.TestCase):
         invention, answer = makeCreature()
         creature = applyNewBodies(invention, answer)
         newModel = {"parts": [makePart("body", None, -4, 0, -4, 8, 10, 8)]}
-        review = {"looksGood": False, "textures": [], "models": [{"entityId": "pet", "model": newModel}]}
+        review = {"looksGood": False, "textures": [], "overlays": [], "models": [{"entityId": "pet", "model": newModel}]}
         self.assertEqual(newModel, applyArtReview(creature, review)["entities"][0]["model"])
 
     def testBodyIsDrawnWithItsFaceInFront(self):

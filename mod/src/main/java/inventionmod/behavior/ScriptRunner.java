@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 import inventionmod.InventionMod;
 import inventionmod.invention.Invention;
+import inventionmod.screen.ScreenEffects;
 import inventionmod.script.InventionScript;
 import inventionmod.script.ScriptProblem;
 
@@ -64,6 +65,7 @@ public class ScriptRunner {
 
 	private static void report(Invention invention, LoadedScript loaded, String problem) {
 		loaded.problemCount++;
+		ScreenEffects.stopAllOf(invention.id);
 		if (loaded.problemCount == 1) {
 			InventionMod.LOGGER.warn("The script of {} ({}) has a problem: {}", invention.definition.name, invention.id, problem);
 			problemListener.accept(invention, problem);

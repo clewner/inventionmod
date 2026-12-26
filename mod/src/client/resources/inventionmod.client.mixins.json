@@ -1,0 +1,13 @@
+{
+	"required": true,
+	"package": "inventionmod.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"CameraMixin",
+		"FirstPersonHandsMixin",
+		"MouseHandlerMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

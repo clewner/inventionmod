@@ -1,4 +1,5 @@
-"""A workshop without AI, for trying the mod. String makes a rod, dirt makes a crate, anything else a paddle.
+"""A workshop without AI, for trying the mod. String makes a rod, dirt makes a crate,
+glass makes a scope, anything else a paddle.
 
 Rotten flesh never works, to show what happens then."""
 

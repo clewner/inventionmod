@@ -3,6 +3,7 @@
 import re
 
 textureSize = 16
+overlaySize = 32
 
 wearSlots = ["none", "head", "chest", "legs", "feet"]
 toolTypes = ["none", "pickaxe", "axe", "shovel", "hoe", "sword"]
@@ -11,6 +12,7 @@ bodyMotions = ["none", "look", "swingA", "swingB", "flapLeft", "flapRight", "wag
 pixelsPerBlock = 16
 highestTextureCount = 32
 highestPartCount = 32
+highestOverlayCount = 4
 
 
 def makeObject(properties):
@@ -40,6 +42,19 @@ textureSchema = makeObject({
 })
 
 texturesSchema = {"type": "array", "items": textureSchema}
+
+overlayPaletteEntrySchema = makeObject({"symbol": text, "color": text, "opacity": number})
+
+# A picture for the whole screen, such as the view through a scope.
+overlaySchema = makeObject({
+    "id": text,
+    "palette": {"type": "array", "items": overlayPaletteEntrySchema},
+    "rows": {"type": "array", "items": text},
+    "isMirrored": boolean,
+    "fillsScreen": boolean,
+})
+
+overlaysSchema = {"type": "array", "items": overlaySchema}
 
 foodSchema = makeObject({
     "nutrition": integer,
@@ -110,12 +125,14 @@ inventionSchema = makeObject({
     "textures": texturesSchema,
     "block": makeOptional(blockSchema),
     "entities": {"type": "array", "items": entitySchema},
+    "overlays": overlaysSchema,
     "script": text,
 })
 
 artReviewSchema = makeObject({
     "looksGood": boolean,
     "textures": texturesSchema,
+    "overlays": overlaysSchema,
     "models": {"type": "array", "items": makeObject({"entityId": text, "model": bodyModelSchema})},
 })
 
@@ -132,36 +149,39 @@ newBodiesSchema = makeObject({
 })
 
 
-def findTextureProblems(textures):
+def findPictureProblems(pictures, kind, size):
+    """Checks textures or overlays. The kind is the word for them in the sentences."""
     problems = []
-    seenTextures = set()
+    seenPictures = set()
 
-    for texture in textures:
-        textureId = texture["id"]
-        if not re.fullmatch(r"[a-z0-9_]{1,32}", textureId):
-            problems.append(f"Texture id '{textureId}' must be lowercase letters, digits and underscores.")
-        if textureId in seenTextures:
-            problems.append(f"Texture id '{textureId}' is used twice.")
-        seenTextures.add(textureId)
+    for picture in pictures:
+        pictureId = picture["id"]
+        if not re.fullmatch(r"[a-z0-9_]{1,32}", pictureId):
+            problems.append(f"{kind} id '{pictureId}' must be lowercase letters, digits and underscores.")
+        if pictureId in seenPictures:
+            problems.append(f"{kind} id '{pictureId}' is used twice.")
+        seenPictures.add(pictureId)
 
         symbols = {"."}
-        for entry in texture["palette"]:
+        for entry in picture["palette"]:
             symbols.add(entry["symbol"])
             if len(entry["symbol"]) != 1:
-                problems.append(f"Texture '{textureId}': palette symbol '{entry['symbol']}' must be one character.")
+                problems.append(f"{kind} '{pictureId}': palette symbol '{entry['symbol']}' must be one character.")
             if not re.fullmatch(r"#[0-9a-fA-F]{6}", entry["color"]):
-                problems.append(f"Texture '{textureId}': color '{entry['color']}' must look like #a1b2c3.")
+                problems.append(f"{kind} '{pictureId}': color '{entry['color']}' must look like #a1b2c3.")
+            # Only the colors of overlays have an opacity.
+            problems += findRangeProblem(f"{kind} '{pictureId}': opacity", entry.get("opacity", 1), 0, 1)
 
-        rows = texture["rows"]
-        if len(rows) != textureSize:
-            problems.append(f"Texture '{textureId}' has {len(rows)} rows, but needs exactly {textureSize}.")
+        rows = picture["rows"]
+        if len(rows) != size:
+            problems.append(f"{kind} '{pictureId}' has {len(rows)} rows, but needs exactly {size}.")
         for rowNumber, row in enumerate(rows):
-            if len(row) != textureSize:
+            if len(row) != size:
                 problems.append(
-                    f"Texture '{textureId}' row {rowNumber} has {len(row)} characters, but needs exactly {textureSize}."
+                    f"{kind} '{pictureId}' row {rowNumber} has {len(row)} characters, but needs exactly {size}."
                 )
             for symbol in sorted(set(row) - symbols):
-                problems.append(f"Texture '{textureId}' row {rowNumber} uses '{symbol}', which is not in its palette.")
+                problems.append(f"{kind} '{pictureId}' row {rowNumber} uses '{symbol}', which is not in its palette.")
 
     return problems
 
@@ -223,11 +243,16 @@ def findBodyProblems(entity, usedTextures):
 
 def findProblems(invention):
     """Returns a list of plain sentences. An empty list means the invention is usable."""
-    problems = findTextureProblems(invention["textures"])
+    problems = findPictureProblems(invention["textures"], "Texture", textureSize)
+    # Inventions from before screen effects have no overlays.
+    overlays = invention.get("overlays", [])
+    problems += findPictureProblems(overlays, "Overlay", overlaySize)
     textureIds = {texture["id"] for texture in invention["textures"]}
 
     if len(invention["textures"]) > highestTextureCount:
         problems.append(f"Use at most {highestTextureCount} textures.")
+    if len(overlays) > highestOverlayCount:
+        problems.append(f"Use at most {highestOverlayCount} overlays.")
     if len(invention["entities"]) > 6:
         problems.append("Use at most 6 entities.")
     if len(invention["script"]) > 40000:

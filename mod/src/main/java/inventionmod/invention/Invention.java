@@ -51,6 +51,8 @@ public class Invention {
 		public List<Texture> textures = List.of();
 		public @Nullable BlockTextures block;
 		public List<EntityDefinition> entities = List.of();
+		/** Pictures for the whole screen, such as the view through a scope. */
+		public List<Overlay> overlays = List.of();
 		public String script = "";
 	}
 
@@ -70,6 +72,18 @@ public class Invention {
 	public static class PaletteEntry {
 		public String symbol = "";
 		public String color = "";
+		/** Only the colors of overlays can be see-through. */
+		public double opacity = 1;
+	}
+
+	public static class Overlay {
+		public String id = "";
+		public List<PaletteEntry> palette = List.of();
+		public List<String> rows = List.of();
+		/** The rows are only the top left quarter, and the other quarters mirror it. */
+		public boolean isMirrored;
+		/** Stretched over the whole screen, instead of a square in the middle. */
+		public boolean fillsScreen;
 	}
 
 	public static class BlockTextures {

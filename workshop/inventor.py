@@ -6,7 +6,7 @@ from pathlib import Path
 
 import anthropic
 
-from artRenderer import sheetAsBase64
+from artRenderer import overlaysAsBase64, sheetAsBase64
 from bodyRenderer import bodiesAsBase64, hasBodies
 from inventionFormat import artReviewSchema, findProblems, inventionSchema, newBodiesSchema
 
@@ -18,7 +18,7 @@ guideText = Path(__file__).with_name("inventorGuide.md").read_text(encoding="utf
 artReviewText = (
     "This is your art as the player sees it, enlarged, in the order you listed it. "
     "Would a player recognise each picture at a glance, and does it look like it belongs in Minecraft? "
-    "If so, set looksGood to true and return empty lists of textures and models. "
+    "If so, set looksGood to true and return empty lists of textures, overlays and models. "
     "If not, return every texture that needs to change, redrawn, with the same id."
 )
 bodyReviewText = (
@@ -29,21 +29,29 @@ bodyReviewText = (
 )
 
 
+overlayReviewText = (
+    "These are your overlays, below each other, on a wide screen with grass and sky behind them. "
+    "Can the player see well enough through the middle, and is it clear what they look through? "
+    "If one needs to change, set looksGood to false and return it redrawn in overlays, with the same id."
+)
+
+
 class InventingFailed(Exception):
     pass
 
 
-def replaceTextures(oldTextures, newTextures):
-    texturesById = {texture["id"]: texture for texture in oldTextures}
-    for texture in newTextures:
-        texturesById[texture["id"]] = texture
-    return list(texturesById.values())
+def replacePictures(oldPictures, newPictures):
+    picturesById = {picture["id"]: picture for picture in oldPictures}
+    for picture in newPictures:
+        picturesById[picture["id"]] = picture
+    return list(picturesById.values())
 
 
 def applyArtReview(invention, review):
     newModels = {entry["entityId"]: entry["model"] for entry in review["models"]}
     improved = copy.deepcopy(invention)
-    improved["textures"] = replaceTextures(invention["textures"], review["textures"])
+    improved["textures"] = replacePictures(invention["textures"], review["textures"])
+    improved["overlays"] = replacePictures(invention.get("overlays", []), review["overlays"])
     for entity in improved["entities"]:
         entity["model"] = newModels.get(entity["id"], entity.get("model"))
     return improved
@@ -52,7 +60,7 @@ def applyArtReview(invention, review):
 def applyNewBodies(invention, answer):
     bodies = {body["entityId"]: body for body in answer["bodies"]}
     improved = copy.deepcopy(invention)
-    improved["textures"] = replaceTextures(answer["textures"], invention["textures"])
+    improved["textures"] = replacePictures(answer["textures"], invention["textures"])
     for entity in improved["entities"]:
         body = bodies.get(entity["id"])
         entity["model"] = None
@@ -117,6 +125,9 @@ class Inventor:
         if hasBodies(invention):
             content.append(self.makePictureBlock(bodiesAsBase64(invention)))
             content.append({"type": "text", "text": bodyReviewText})
+        if invention.get("overlays"):
+            content.append(self.makePictureBlock(overlaysAsBase64(invention["overlays"])))
+            content.append({"type": "text", "text": overlayReviewText})
         messages.append({"role": "user", "content": content})
 
         review = self.askClaude(messages, artReviewSchema)
@@ -184,3 +195,22 @@ class Inventor:
             ),
         }]
         return self.askUntilUsable(messages)
+
+    def improve(self, invention, wish):
+        """Changes an invention that players already have, because the owner of the workshop wants it to be better."""
+        messages = [{
+            "role": "user",
+            "content": (
+                "This invention is already in the game, and players have it. It may have been made before you had all "
+                "the tools you have now.\n\n"
+                f"<invention>\n{json.dumps(invention)}\n</invention>\n\n"
+                f"The owner of the workshop wants this change:\n\n<wish>\n{wish}\n</wish>\n\n"
+                "Make that change, and keep everything else the same: the name, the art, the numbers and what the "
+                "player does with it. Keep every texture and entity id. Return the whole invention."
+            ),
+        }]
+        improved = self.askUntilUsable(messages)
+        try:
+            return self.improveArt(messages, improved)
+        except (InventingFailed, anthropic.APIError, ValueError):
+            return improved

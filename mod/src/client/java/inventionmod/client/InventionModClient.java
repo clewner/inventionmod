@@ -38,8 +38,10 @@ public class InventionModClient implements ClientModInitializer {
 			InventionLibrary.CLIENT.clear();
 			InventionTextures.removeAll();
 			InventionQuestions.clear();
+			ScreenEffectDisplay.clear();
 			InventingScreen.stopWaiting();
 		});
+		ScreenEffectDisplay.register();
 		MenuScreens.register((WritableRegistry<MenuScreens.ScreenConstructor<?, ?>>) BuiltInClientRegistries.MENU_SCREEN,
 				ModContent.INVENTING_MENU, InventingScreen::new);
 	}

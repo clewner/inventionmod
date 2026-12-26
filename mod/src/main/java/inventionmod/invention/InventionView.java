@@ -43,6 +43,9 @@ public class InventionView {
 		copy.definition.textures = invention.definition.textures.stream()
 				.filter(texture -> !hiddenTextures.contains(texture.id)).toList();
 
+		if (isOwned) {
+			copy.definition.overlays = invention.definition.overlays;
+		}
 		for (String functionName : invention.scriptFunctions) {
 			boolean isItemClick = isOwned && CLICK_FUNCTIONS.contains(functionName);
 			boolean isBlockClick = invention.definition.block != null && functionName.equals(BLOCK_CLICK_FUNCTION);

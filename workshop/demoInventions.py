@@ -1,4 +1,4 @@
-"""Three finished inventions for trying the mod without an AI key. They were written by hand, not by the inventor."""
+"""Finished inventions for trying the mod without an AI key. They were written by hand, not by the inventor."""
 
 from pathlib import Path
 
@@ -6,7 +6,7 @@ from pathlib import Path
 def readFishingRodScript():
     """The rod uses the example script from the guide, so testing the rod also tests the guide."""
     guideText = Path(__file__).with_name("inventorGuide.md").read_text(encoding="utf-8")
-    return guideText.split("```javascript\n")[1].split("```")[0]
+    return guideText.split("```javascript\n")[-1].split("```")[0]
 
 
 plainInvention = {
@@ -25,6 +25,7 @@ plainInvention = {
     "food": None,
     "block": None,
     "entities": [],
+    "overlays": [],
     "script": "",
 }
 
@@ -258,10 +259,79 @@ function onBlockUsed(event) {
 }
 
 
+def drawScopeQuarter():
+    """The top left quarter of a round window with a thin cross in it."""
+    rows = []
+    for y in range(32):
+        row = ""
+        for x in range(32):
+            distance = ((x - 31.5) ** 2 + (y - 31.5) ** 2) ** 0.5
+            isCross = (x == 31 or y == 31) and distance > 6
+            if distance > 30:
+                row += "b"
+            elif distance > 28:
+                row += "s"
+            elif isCross:
+                row += "c"
+            else:
+                row += "."
+        rows.append(row)
+    return rows
+
+
+lookoutScope = {
+    **plainInvention,
+    "name": "Lookout Scope",
+    "description": "Right click to look far away, and again to stop. A hit makes the other one dizzy.",
+    "itemTexture": "scope",
+    "textures": [{**plankPaddle["textures"][0], "id": "scope"}],
+    "overlays": [{
+        "id": "view",
+        "palette": [
+            {"symbol": "b", "color": "#0b0a08", "opacity": 1},
+            {"symbol": "s", "color": "#3a2c1a", "opacity": 0.8},
+            {"symbol": "c", "color": "#0b0a08", "opacity": 0.6},
+        ],
+        "rows": drawScopeQuarter(),
+        "isMirrored": True,
+        "fillsScreen": False,
+    }],
+    "script": """
+function onUse(event) {
+  const player = event.player;
+  if (player.isSneaking) {
+    player.zoom(8, 600);
+    player.tintScreen("#ff0000", 0.5, 600);
+    event.world.noSuchFunction();
+  }
+  if (player.hasScreenEffect("zoom")) {
+    player.stopScreenEffect("zoom");
+    player.stopScreenEffect("overlay");
+    player.stopScreenEffect("meter");
+    return;
+  }
+  player.zoom(5, 600);
+  player.showOverlay("view", 600);
+  player.showMeter(0.75, "#e0a030", "3 / 4", 600);
+}
+
+function onHitEntity(event) {
+  event.player.shakeCamera(1, 2);
+  if (event.target.isPlayer) {
+    event.target.zoom(10, 600);
+    event.target.tintScreen("#30ff30", 0.5, 600);
+  }
+}
+""",
+}
+
+
 def pickInvention(recipe):
     ingredients = [item for row in recipe for item in row]
     if "minecraft:string" in ingredients:
         return bobberRod
     if "minecraft:dirt" in ingredients:
         return sproutCrate
+    if "minecraft:glass" in ingredients:
+        return lookoutScope
     return plankPaddle

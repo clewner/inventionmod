@@ -188,6 +188,7 @@ class CreatureHandle {
 			player.giveExperiencePoints(arguments.integerBetween(0, 0, 1000));
 			return null;
 		});
+		new ScreenFunctions(behavior, player).addTo(handle);
 		handle.addFunction("lookingAtBlock", arguments -> lookingAtBlock(player, arguments));
 		handle.addFunction("lookingAtCreature", arguments -> lookingAtCreature(player, arguments));
 		handle.addFunction("ownedEntities", arguments -> {

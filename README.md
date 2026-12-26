@@ -23,8 +23,8 @@ You need Python 3.10 or newer.
     python3 -m venv .venv
     .venv/bin/pip install -r requirements.txt
 
-To try the mod without AI and without cost, start the demo. It only knows three inventions: recipes with string make a
-fishing rod, recipes with dirt make a crate, and everything else makes a paddle. Rotten flesh always fails.
+To try the mod without AI and without cost, start the demo. It only knows four inventions: recipes with string make a
+fishing rod, with dirt a crate, with glass a scope, and everything else makes a paddle. Rotten flesh always fails.
 
     .venv/bin/python demoWorkshop.py
 
@@ -40,6 +40,19 @@ keep their flat pictures. To give those a body too, stop the workshop, run this 
 
 It asks Claude once or more for each older invention that has things moving in the world, so it costs money. It tells
 you how many there are, and waits for your yes, before it starts.
+
+## Effects on the screen
+
+Inventions can zoom the view, put a picture over the screen (such as the inside of a scope), tint it, shake the camera
+and show a small meter. These end by themselves when the item is put away, the player dies or the script fails. On other
+players' screens, only a weak tint and a small shake are possible, for a moment and at most once in 5 seconds.
+
+Inventions from before this keep working as they did. To let the AI change one of them, stop the workshop, run this in
+the same folder with the name of the invention and your wish, and start the workshop again:
+
+    .venv/bin/python improveInvention.py "Copper Scope" "Use the real zoom and a scope overlay instead of slowness."
+
+It costs about as much as a new invention, and waits for your yes. Without a name and a wish, it lists all names.
 
 ## The inventing table
 
@@ -57,7 +70,8 @@ edit `inventingItem`, `inventingItemCount` and `inventingLevels` in `config/inve
 
 Only the player who invents something is told about it. Other players find out when they see it, and have to work out
 the recipe themselves. A player's game only hears about an invention once the player comes across it, and never gets
-the recipe. The workshop sends fingerprints of recipes to the computers that run a world. A fingerprint cannot be read,
+the recipe. When a player just sees it, their game only gets what it needs to draw it. The name, description and stats
+follow once the player has the item, or can see it in an open chest. The workshop sends fingerprints of recipes to the computers that run a world. A fingerprint cannot be read,
 but someone who can program could try many recipes against it. The names and scripts are readable there, in
 `config/inventionmod-inventions.json`.
 

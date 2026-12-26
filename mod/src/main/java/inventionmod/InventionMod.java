@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import inventionmod.network.InventionPackets;
+import inventionmod.screen.ScreenEffects;
 import inventionmod.workshop.InventionServer;
 
 public class InventionMod implements ModInitializer {
@@ -16,6 +17,7 @@ public class InventionMod implements ModInitializer {
 	public void onInitialize() {
 		ModContent.register();
 		InventionPackets.register();
+		ScreenEffects.register();
 		InventionServer.register();
 	}
 

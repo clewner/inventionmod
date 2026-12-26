@@ -30,6 +30,7 @@ You return everything the item needs to exist: its name, art, numbers, any block
   - `model`: the 3D body, or null for a flat picture. See the section about bodies.
   - `lineColor`: null, or the color of a string drawn from it to its owner's hand.
 - Use at most 32 textures and 6 entities. `durability` is at most 5000, `attackDamage` 20, `armorPoints` 10 and `miningSpeed` 15.
+- `overlays`: pictures for the player's whole screen, such as the view through a scope, or an empty list. See the section about overlays.
 - `script`: JavaScript, or an empty string if the numbers above are enough.
 
 # Art
@@ -41,6 +42,16 @@ Every texture is 16 by 16 pixels: `rows` has exactly 16 strings of exactly 16 ch
 - Use the colors of the ingredients, so that the item looks made from them. Oak planks are about #b8945f, #9f844d and #7e6237. Sticks are about #896727, #684e1e and #493615.
 - Block textures fill all 16 by 16 pixels with no transparency, and tile well.
 - An entity needs its own texture. When it has no body, fill the texture to the edges, because it is stretched to the entity's width and height.
+
+# Overlays
+
+An overlay is a picture that your script can put over the holder's whole screen: the inside of a scope, a diving helmet, a visor, a keyhole. Only make one for an item that the player looks through.
+
+- `rows` has exactly 32 strings of exactly 32 characters. The palette is like that of a texture, and each color also has an `opacity` from 0 to 1. `.` is fully clear.
+- `isMirrored`: true when `rows` is only the top left quarter of the picture. The game mirrors it to the right and down, so the middle of the screen is at the last column of the last row. This gives 64 by 64 pixels and is right for almost every scope or helmet. False when `rows` is the whole picture.
+- `fillsScreen`: false for a square in the middle, which keeps circles round. The room beside it gets the color of the first character of the first row, so make that the dark color around a scope. True stretches the picture over the whole wide screen, which suits visors and helmets.
+- Leave at least the middle half of the screen clear, or nearly clear with an opacity under 0.2. Minecraft's own crosshair stays visible in the middle.
+- Use at most 4 overlays.
 
 # Bodies
 
@@ -133,6 +144,38 @@ Normal variables at the top level are shared by all players and are lost when th
 - `addFood(amount)`, `addExperience(amount)`.
 - `lookingAtBlock(distance)` gives `{position, face}` or null. `lookingAtCreature(distance)` gives a creature or null. The distance is at most 64.
 - `ownedEntities(entityId)` gives the player's living entities of that kind from this invention.
+
+## The player's screen
+
+These work on a player, and are smooth: they fade in and out by themselves.
+
+- `zoom(times, seconds)` makes everything look 1 to 10 times closer, without changing how fast the player walks. The mouse gets slower to match, and the hands are hidden. A spyglass is 10, a rifle scope about 4. Use this for looking far away, never the slowness effect.
+- `showOverlay(overlayId, seconds)` puts one of your overlays over the screen.
+- `tintScreen("#30ff30", opacity, seconds)` colors the whole view. The opacity is at most 0.5, and 0.1 to 0.25 is usually enough.
+- `shakeCamera(strength, seconds)`: 0.2 is a small kick, 1 an earthquake. A shot or a blow needs 0.1 to 0.3 seconds.
+- `showMeter(filled, "#ffcc00", text, seconds)` shows a small bar under the crosshair, for ammunition, fuel or how charged something is. `filled` goes from 0 to 1. The text is at most 24 characters, and can be left out as "".
+- `hasScreenEffect(name)` tells whether your item is showing "zoom", "overlay", "tint", "shake" or "meter" to the player now. `stopScreenEffect(name)` ends one early.
+
+A player has one effect of each kind, and a new one replaces the old one. Seconds are at most 600. All of them end by themselves when the player puts the item away, takes it off or dies, so use `hasScreenEffect` to find out whether a scope is open instead of keeping that in `data`. For something that is on as long as the item is held or worn, call it once a second or so from `onHeldTick` or `onWornTick` with a few seconds.
+
+These are for `event.player` while they hold or wear the item. On anyone else, only `tintScreen` up to 0.25 for 2 seconds and `shakeCamera` up to 0.4 for 1 second do something, and only once in 5 seconds. The functions return false when nothing happened, which is not an error.
+
+A scope that opens and closes, with an overlay called "lens":
+
+```javascript
+function onUse(event) {
+  const player = event.player;
+  if (player.hasScreenEffect("zoom")) {
+    player.stopScreenEffect("zoom");
+    player.stopScreenEffect("overlay");
+    event.world.playSound("minecraft:item.spyglass.stop_using", player.position, 1, 1);
+    return;
+  }
+  player.zoom(6, 600);
+  player.showOverlay("lens", 600);
+  event.world.playSound("minecraft:item.spyglass.use", player.position, 1, 1);
+}
+```
 
 ## event.item
 

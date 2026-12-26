@@ -8,7 +8,10 @@
 	"license": "All-Rights-Reserved",
 	"environment": "*",
 	"accessWidener": "inventionmod.classtweaker",
-	"mixins": ["inventionmod.mixins.json"],
+	"mixins": [
+		"inventionmod.mixins.json",
+		{"config": "inventionmod.client.mixins.json", "environment": "client"}
+	],
 	"entrypoints": {
 		"main": ["inventionmod.InventionMod"],
 		"client": ["inventionmod.client.InventionModClient"]
