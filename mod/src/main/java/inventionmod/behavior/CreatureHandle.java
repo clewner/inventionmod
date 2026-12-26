@@ -153,6 +153,10 @@ class CreatureHandle {
 			inventedEntity.setTexture(arguments.text(0));
 			return null;
 		});
+		handle.addFunction("lookAt", arguments -> {
+			inventedEntity.bodyMovement().lookAt(GameLookup.toVector(arguments.position(0)));
+			return null;
+		});
 		handle.addFunction("remove", arguments -> {
 			inventedEntity.discard();
 			return null;

@@ -67,6 +67,11 @@ class RecipeBook:
             ).fetchall()
         return [self.readRow(row) for row in rows]
 
+    def listAll(self):
+        with self.lock:
+            rows = self.connection.execute("SELECT * FROM inventions ORDER BY changeNumber").fetchall()
+        return [self.readRow(row) for row in rows]
+
     def nextChangeNumber(self):
         highest = self.connection.execute("SELECT MAX(changeNumber) FROM inventions").fetchone()[0]
         return (highest or 0) + 1

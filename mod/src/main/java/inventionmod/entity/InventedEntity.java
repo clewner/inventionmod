@@ -47,6 +47,11 @@ public class InventedEntity extends Entity implements ScriptData.Storage {
 	private static final EntityDataAccessor<Integer> OWNER_NUMBER =
 			SynchedEntityData.defineId(InventedEntity.class, EntityDataSerializers.INT);
 
+	private static final EntityDataAccessor<Float> HEAD_TURN =
+			SynchedEntityData.defineId(InventedEntity.class, EntityDataSerializers.FLOAT);
+	private static final EntityDataAccessor<Float> HEAD_TILT =
+			SynchedEntityData.defineId(InventedEntity.class, EntityDataSerializers.FLOAT);
+
 	private static final int TICKS_BETWEEN_HITS = 10;
 
 	private @Nullable UUID ownerId;
@@ -55,6 +60,7 @@ public class InventedEntity extends Entity implements ScriptData.Storage {
 	private boolean wasTouchingBlock;
 	private @Nullable UUID lastHitId;
 	private int lastHitAge;
+	private final BodyMovement bodyMovement = new BodyMovement(this);
 
 	public InventedEntity(EntityType<? extends InventedEntity> type, Level level) {
 		super(type, level);
@@ -79,6 +85,8 @@ public class InventedEntity extends Entity implements ScriptData.Storage {
 		builder.define(ENTITY_ID, "");
 		builder.define(TEXTURE, "");
 		builder.define(OWNER_NUMBER, 0);
+		builder.define(HEAD_TURN, 0F);
+		builder.define(HEAD_TILT, 0F);
 	}
 
 	@Override
@@ -116,6 +124,7 @@ public class InventedEntity extends Entity implements ScriptData.Storage {
 	public void tick() {
 		super.tick();
 		if (!(level() instanceof ServerLevel level)) {
+			bodyMovement.followOnClient();
 			return;
 		}
 
@@ -136,6 +145,9 @@ public class InventedEntity extends Entity implements ScriptData.Storage {
 		}
 		if (!isRemoved()) {
 			Behavior.forEntity(invention, level, this).run("onEntityTick");
+		}
+		if (!isRemoved() && definition.model != null) {
+			bodyMovement.turnOnServer();
 		}
 	}
 
@@ -217,6 +229,24 @@ public class InventedEntity extends Entity implements ScriptData.Storage {
 
 	public void setTexture(String textureId) {
 		entityData.set(TEXTURE, textureId);
+	}
+
+	public BodyMovement bodyMovement() {
+		return bodyMovement;
+	}
+
+	/** Where the head points compared to the body, in degrees. */
+	float headTurn() {
+		return entityData.get(HEAD_TURN);
+	}
+
+	float headTilt() {
+		return entityData.get(HEAD_TILT);
+	}
+
+	void setHead(float turn, float tilt) {
+		entityData.set(HEAD_TURN, turn);
+		entityData.set(HEAD_TILT, tilt);
 	}
 
 	public int ownerNumber() {

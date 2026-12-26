@@ -19,10 +19,11 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import inventionmod.ModContent;
+import inventionmod.entity.BodyMovement;
 import inventionmod.entity.InventedEntity;
 import inventionmod.invention.Invention;
 
-/** Draws an invention's moving things as flat pictures, with a string to the owner's hand if they have one. */
+/** Draws an invention's moving things, as a 3D body or a flat picture, with a string to the owner's hand if they have one. */
 class InventedEntityRenderer extends EntityRenderer<InventedEntity, InventedEntityRenderer.State> {
 	private static final int LINE_PIECES = 16;
 	private static final int BRIGHTEST = 15;
@@ -32,6 +33,11 @@ class InventedEntityRenderer extends EntityRenderer<InventedEntity, InventedEnti
 
 	static class State extends EntityRenderState {
 		@Nullable Identifier texture;
+		/** Null when there is no 3D body. */
+		InventionBodies.@Nullable Posture posture;
+		Invention.@Nullable EntityDefinition definition;
+		String inventionId = "";
+		String textureId = "";
 		/** From the entity to the owner's hand, or null when there is no string. */
 		@Nullable Vec3 lineEnd;
 		int lineColor;
@@ -55,12 +61,34 @@ class InventedEntityRenderer extends EntityRenderer<InventedEntity, InventedEnti
 		state.lineEnd = null;
 
 		Invention.EntityDefinition definition = entity.definition();
+		state.definition = definition;
+		state.inventionId = entity.inventionId();
+		state.textureId = entity.texture();
+		boolean hasBody = definition != null && definition.model != null && !isHidden;
+		state.posture = hasBody ? findPosture(entity, partialTick) : null;
 		boolean hasLine = definition != null && definition.lineColor != null;
 		if (hasLine && entity.level().getEntity(entity.ownerNumber()) instanceof Player owner) {
 			Vec3 lineStart = entity.getPosition(partialTick).add(0, state.boundingBoxHeight / 2, 0);
 			state.lineEnd = findHand(owner, entity.inventionId(), partialTick).subtract(lineStart);
 			state.lineColor = InventionTextures.parseColor(definition.lineColor);
 		}
+	}
+
+	private static InventionBodies.Posture findPosture(InventedEntity entity, float partialTick) {
+		BodyMovement movement = entity.bodyMovement();
+		return new InventionBodies.Posture(
+				entity.getYRot(partialTick),
+				movement.headTurn(partialTick),
+				movement.headTilt(partialTick),
+				movement.steps().position(partialTick),
+				movement.steps().speed(partialTick),
+				entity.tickCount + partialTick,
+				entity.onGround());
+	}
+
+	@Override
+	protected float getShadowRadius(State state) {
+		return state.posture == null ? 0 : state.boundingBoxWidth * 0.6F;
 	}
 
 	/** The same calculation that Minecraft uses for the string of its fishing rod. */
@@ -90,12 +118,16 @@ class InventedEntityRenderer extends EntityRenderer<InventedEntity, InventedEnti
 
 	@Override
 	public void submit(State state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
+		if (state.posture != null && state.definition != null) {
+			InventionBodies.submit(state.inventionId, state.definition, state.textureId, state.posture,
+					poseStack, collector, state.lightCoords);
+		}
 		poseStack.pushPose();
 		poseStack.translate(0, state.boundingBoxHeight / 2, 0);
 		if (state.lineEnd != null) {
 			submitLine(state.lineEnd, state.lineColor, poseStack, collector);
 		}
-		if (state.texture != null) {
+		if (state.texture != null && state.posture == null) {
 			poseStack.rotate(camera.orientation);
 			poseStack.scale(state.boundingBoxWidth, state.boundingBoxHeight, 1);
 			collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(state.texture), (pose, buffer) -> {

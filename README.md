@@ -33,6 +33,14 @@ For real inventions, start the real workshop instead. Every invention costs mone
     ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
     .venv/bin/python workshop.py
 
+Creatures get 3D bodies, with legs that walk and heads that look around. Inventions from before 3D bodies existed
+keep their flat pictures. To give those a body too, stop the workshop, run this in the same folder, and start it again:
+
+    .venv/bin/python giveBodies.py
+
+It asks Claude once or more for each older invention that has things moving in the world, so it costs money. It tells
+you how many there are, and waits for your yes, before it starts.
+
 ## Share with everyone
 
 The mod looks for the workshop on your own computer. To share, run the workshop on a computer that is always on, and

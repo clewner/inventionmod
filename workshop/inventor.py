@@ -1,20 +1,66 @@
 """Asks Claude to invent an item, look at its own art, and repair broken scripts."""
 
+import copy
 import json
 from pathlib import Path
 
 import anthropic
 
 from artRenderer import sheetAsBase64
-from inventionFormat import artReviewSchema, findProblems, findTextureProblems, inventionSchema
+from bodyRenderer import bodiesAsBase64, hasBodies
+from inventionFormat import artReviewSchema, findProblems, inventionSchema, newBodiesSchema
 
 modelName = "claude-opus-5-6"
 highestAttemptCount = 3
 guideText = Path(__file__).with_name("inventorGuide.md").read_text(encoding="utf-8")
 
 
+artReviewText = (
+    "This is your art as the player sees it, enlarged, in the order you listed it. "
+    "Would a player recognise each picture at a glance, and does it look like it belongs in Minecraft? "
+    "If so, set looksGood to true and return empty lists of textures and models. "
+    "If not, return every texture that needs to change, redrawn, with the same id."
+)
+bodyReviewText = (
+    "These are your 3D bodies, one in each row: from the front, from the side, and from behind. "
+    "Check that every part is attached, in the right place and the right way around, that faces are on the front, "
+    "and that the shape is as clear as one of Minecraft's own mobs. If a body needs to change, set looksGood to false "
+    "and return its whole model in models. You can add textures with new ids for it."
+)
+
+
 class InventingFailed(Exception):
     pass
+
+
+def replaceTextures(oldTextures, newTextures):
+    texturesById = {texture["id"]: texture for texture in oldTextures}
+    for texture in newTextures:
+        texturesById[texture["id"]] = texture
+    return list(texturesById.values())
+
+
+def applyArtReview(invention, review):
+    newModels = {entry["entityId"]: entry["model"] for entry in review["models"]}
+    improved = copy.deepcopy(invention)
+    improved["textures"] = replaceTextures(invention["textures"], review["textures"])
+    for entity in improved["entities"]:
+        entity["model"] = newModels.get(entity["id"], entity.get("model"))
+    return improved
+
+
+def applyNewBodies(invention, answer):
+    bodies = {body["entityId"]: body for body in answer["bodies"]}
+    improved = copy.deepcopy(invention)
+    improved["textures"] = replaceTextures(answer["textures"], invention["textures"])
+    for entity in improved["entities"]:
+        body = bodies.get(entity["id"])
+        entity["model"] = None
+        if body is not None:
+            entity["model"] = body["model"]
+            entity["width"] = body["width"]
+            entity["height"] = body["height"]
+    return improved
 
 
 class Inventor:
@@ -57,39 +103,53 @@ class Inventor:
             })
         raise InventingFailed("The invention still had problems after several attempts.")
 
-    def improveArt(self, messages, invention):
-        messages.append({
-            "role": "user",
-            "content": [
-                {
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "image/png",
-                        "data": sheetAsBase64(invention["textures"]),
-                    },
-                },
-                {
-                    "type": "text",
-                    "text": (
-                        "This is your art as the player sees it, enlarged, in the order you listed it. "
-                        "Would a player recognise each picture at a glance, and does it look like it belongs in Minecraft? "
-                        "If so, set looksGood to true and return an empty list of textures. "
-                        "If not, return every texture that needs to change, redrawn, with the same id."
-                    ),
-                },
-            ],
-        })
-        review = self.askClaude(messages, artReviewSchema)
-        if review["looksGood"] or findTextureProblems(review["textures"]):
-            return invention
+    def makePictureBlock(self, pictureData):
+        return {
+            "type": "image",
+            "source": {"type": "base64", "media_type": "image/png", "data": pictureData},
+        }
 
-        redrawnTextures = {texture["id"]: texture for texture in review["textures"]}
-        improved = dict(invention)
-        improved["textures"] = [
-            redrawnTextures.get(texture["id"], texture) for texture in invention["textures"]
+    def improveArt(self, messages, invention):
+        content = [
+            self.makePictureBlock(sheetAsBase64(invention["textures"])),
+            {"type": "text", "text": artReviewText},
         ]
-        return improved
+        if hasBodies(invention):
+            content.append(self.makePictureBlock(bodiesAsBase64(invention)))
+            content.append({"type": "text", "text": bodyReviewText})
+        messages.append({"role": "user", "content": content})
+
+        review = self.askClaude(messages, artReviewSchema)
+        if review["looksGood"]:
+            return invention
+        improved = applyArtReview(invention, review)
+        return invention if findProblems(improved) else improved
+
+    def giveBodies(self, invention):
+        """Turns the flat creatures of an older invention into 3D ones. Everything else stays the same."""
+        messages = [{
+            "role": "user",
+            "content": (
+                "This invention was made before entities could have 3D bodies, so they are all flat pictures.\n\n"
+                f"<invention>\n{json.dumps(invention)}\n</invention>\n\n"
+                "Give a body to each entity that should have one, following the section about bodies. Leave out entities "
+                "that should stay flat. Keep the look and size that the flat picture suggests. `textures` lists only new "
+                "textures, with ids that are not used yet. The script stays as it is. Where it calls setTexture, the "
+                "parts that use the entity's own `texture` change along."
+            ),
+        }]
+        for attempt in range(highestAttemptCount):
+            answer = self.askClaude(messages, newBodiesSchema)
+            improved = applyNewBodies(invention, answer)
+            problems = findProblems(improved)
+            if not problems:
+                return improved
+            problemList = "\n".join(f"- {problem}" for problem in problems)
+            messages.append({
+                "role": "user",
+                "content": f"The game cannot load this yet:\n{problemList}\n\nReturn the whole corrected answer.",
+            })
+        raise InventingFailed("The bodies still had problems after several attempts.")
 
     def invent(self, recipe, inventedIngredients):
         recipeText = json.dumps(recipe, indent=2)

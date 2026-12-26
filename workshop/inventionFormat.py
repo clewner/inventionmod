@@ -6,6 +6,11 @@ textureSize = 16
 
 wearSlots = ["none", "head", "chest", "legs", "feet"]
 toolTypes = ["none", "pickaxe", "axe", "shovel", "hoe", "sword"]
+bodySides = ["front", "back", "left", "right", "top", "bottom"]
+bodyMotions = ["none", "look", "swingA", "swingB", "flapLeft", "flapRight", "wag", "roll", "spin"]
+pixelsPerBlock = 16
+highestTextureCount = 32
+highestPartCount = 32
 
 
 def makeObject(properties):
@@ -49,6 +54,27 @@ blockSchema = makeObject({
     "bottomTexture": text,
 })
 
+numbersSchema = makeObject({"x": number, "y": number, "z": number})
+
+faceTextureSchema = makeObject({
+    "side": {"type": "string", "enum": bodySides},
+    "texture": text,
+})
+
+bodyPartSchema = makeObject({
+    "id": text,
+    "parent": makeOptional(text),
+    "from": numbersSchema,
+    "size": numbersSchema,
+    "pivot": numbersSchema,
+    "tilt": numbersSchema,
+    "texture": text,
+    "faceTextures": {"type": "array", "items": faceTextureSchema},
+    "motion": {"type": "string", "enum": bodyMotions},
+})
+
+bodyModelSchema = makeObject({"parts": {"type": "array", "items": bodyPartSchema}})
+
 entitySchema = makeObject({
     "id": text,
     "texture": text,
@@ -61,6 +87,7 @@ entitySchema = makeObject({
     "lifetimeSeconds": number,
     "glowsInTheDark": boolean,
     "lineColor": makeOptional(text),
+    "model": makeOptional(bodyModelSchema),
 })
 
 inventionSchema = makeObject({
@@ -88,6 +115,19 @@ inventionSchema = makeObject({
 
 artReviewSchema = makeObject({
     "looksGood": boolean,
+    "textures": texturesSchema,
+    "models": {"type": "array", "items": makeObject({"entityId": text, "model": bodyModelSchema})},
+})
+
+# The answer when Claude gives a 3D body to an invention from before bodies existed.
+newBodiesSchema = makeObject({
+    "designNotes": text,
+    "bodies": {"type": "array", "items": makeObject({
+        "entityId": text,
+        "width": number,
+        "height": number,
+        "model": bodyModelSchema,
+    })},
     "textures": texturesSchema,
 })
 
@@ -132,13 +172,62 @@ def findRangeProblem(label, value, lowest, highest):
     return [f"{label} is {value}, but must be between {lowest} and {highest}."]
 
 
+def findBodyProblems(entity, usedTextures):
+    entityId = entity["id"]
+    parts = entity["model"]["parts"]
+    parents = {part["id"]: part["parent"] for part in parts}
+    problems = findRangeProblem(f"The number of parts of entity '{entityId}'", len(parts), 1, highestPartCount)
+    if len(parents) != len(parts):
+        problems.append(f"Entity '{entityId}' uses the same part id twice.")
+
+    for part in parts:
+        label = f"Entity '{entityId}' part '{part['id']}'"
+        for axis in ["x", "y", "z"]:
+            problems += findRangeProblem(f"{label} size.{axis}", part["size"][axis], 1, 48)
+            problems += findRangeProblem(f"{label} from.{axis}", part["from"][axis], -64, 80)
+            problems += findRangeProblem(f"{label} pivot.{axis}", part["pivot"][axis], -64, 80)
+            problems += findRangeProblem(f"{label} tilt.{axis}", part["tilt"][axis], -360, 360)
+            if part["size"][axis] != int(part["size"][axis]):
+                problems.append(f"{label} size.{axis} must be a whole number.")
+
+        # Following the parents must end at a part without one.
+        seenParts = {part["id"]}
+        parent = part["parent"]
+        while parent is not None:
+            if parent not in parents:
+                problems.append(f"{label} hangs on '{parent}', but there is no part with that id.")
+                break
+            if parent in seenParts:
+                problems.append(f"{label} hangs on itself.")
+                break
+            seenParts.add(parent)
+            parent = parents[parent]
+
+        usedTextures.append((f"{label} texture", part["texture"]))
+        for faceTexture in part["faceTextures"]:
+            usedTextures.append((f"{label} {faceTexture['side']} texture", faceTexture["texture"]))
+
+    if parts:
+        lowest = min(part["from"]["y"] for part in parts)
+        highest = max(part["from"]["y"] + part["size"]["y"] for part in parts)
+        bodyHeight = (highest - lowest) / pixelsPerBlock
+        if not entity["height"] / 2 <= bodyHeight <= entity["height"] * 2:
+            problems.append(
+                f"The body of entity '{entityId}' is {bodyHeight:.2f} blocks high, but its height is {entity['height']}. "
+                "They must match, because height is the part that can be touched."
+            )
+        if not -4 <= lowest <= 8:
+            problems.append(f"The body of entity '{entityId}' starts at y {lowest}, but the ground is at y 0.")
+    return problems
+
+
 def findProblems(invention):
     """Returns a list of plain sentences. An empty list means the invention is usable."""
     problems = findTextureProblems(invention["textures"])
     textureIds = {texture["id"] for texture in invention["textures"]}
 
-    if len(invention["textures"]) > 12:
-        problems.append("Use at most 12 textures.")
+    if len(invention["textures"]) > highestTextureCount:
+        problems.append(f"Use at most {highestTextureCount} textures.")
     if len(invention["entities"]) > 6:
         problems.append("Use at most 6 entities.")
     if len(invention["script"]) > 40000:
@@ -184,6 +273,9 @@ def findProblems(invention):
         problems += findRangeProblem(f"Entity '{entityId}' drag", entity["drag"], 0, 1)
         problems += findRangeProblem(f"Entity '{entityId}' bounciness", entity["bounciness"], 0, 1)
         problems += findRangeProblem(f"Entity '{entityId}' lifetimeSeconds", entity["lifetimeSeconds"], 0.1, 600)
+        # Inventions from before 3D bodies do not have this field.
+        if entity.get("model") is not None:
+            problems += findBodyProblems(entity, usedTextures)
         if entity["lineColor"] is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", entity["lineColor"]):
             problems.append(f"Entity '{entityId}' lineColor must look like #a1b2c3.")
 

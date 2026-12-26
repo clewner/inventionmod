@@ -79,6 +79,40 @@ public class Invention {
 		public double lifetimeSeconds = 60;
 		public boolean glowsInTheDark;
 		public @Nullable String lineColor;
+		/** The 3D body, or null for a flat picture. */
+		public @Nullable BodyModel model;
+	}
+
+	public static class BodyModel {
+		public List<BodyPart> parts = List.of();
+	}
+
+	/**
+	 * One box of a body. Everything is measured in pixels, 16 to a block, from the middle of the ground under the body.
+	 * The body looks along z, y is up, and x is the body's own left.
+	 */
+	public static class BodyPart {
+		public String id = "";
+		/** The part that this one is attached to, so that they move together. */
+		public @Nullable String parent;
+		public Numbers from = new Numbers();
+		public Numbers size = new Numbers();
+		public Numbers pivot = new Numbers();
+		public Numbers tilt = new Numbers();
+		public String texture = "";
+		public List<FaceTexture> faceTextures = List.of();
+		public String motion = "none";
+	}
+
+	public static class Numbers {
+		public float x;
+		public float y;
+		public float z;
+	}
+
+	public static class FaceTexture {
+		public String side = "";
+		public String texture = "";
 	}
 
 	/** Finds the names of the script's functions. */

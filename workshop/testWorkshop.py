@@ -5,8 +5,11 @@ import unittest
 from pathlib import Path
 
 from artRenderer import drawTexture, sheetAsBase64
+from bodyRenderer import drawBodies
 from demoInventions import bobberRod, plankPaddle, sproutCrate
+from giveBodies import giveBodies
 from inventionFormat import findProblems
+from inventor import applyArtReview, applyNewBodies
 from recipe import isValidRecipe, makeRecipeKey
 from recipeBook import RecipeBook
 from workshop import createWorkshop
@@ -157,6 +160,83 @@ class FormatTest(unittest.TestCase):
         self.assertEqual((184, 148, 95, 255), picture.getpixel((0, 0)))
         self.assertEqual(0, picture.getpixel((15, 0))[3])
         self.assertGreater(len(sheetAsBase64(paddle["textures"])), 100)
+
+
+def makePart(partId, parent, x, y, z, width, height, depth):
+    return {
+        "id": partId,
+        "parent": parent,
+        "from": {"x": x, "y": y, "z": z},
+        "size": {"x": width, "y": height, "z": depth},
+        "pivot": {"x": 0, "y": y, "z": 0},
+        "tilt": {"x": 0, "y": 0, "z": 0},
+        "texture": "paddle",
+        "faceTextures": [{"side": "front", "texture": "face"}],
+        "motion": "none",
+    }
+
+
+def makeCreature():
+    """An older invention with one flat creature, and the answer that gives it a body."""
+    invention = copy.deepcopy(paddle)
+    entity = copy.deepcopy(bobberRod["entities"][0])
+    entity["id"] = "pet"
+    entity["texture"] = "paddle"
+    entity.pop("model", None)
+    invention["entities"] = [entity]
+    face = {"id": "face", "palette": [{"symbol": "r", "color": "#ff0000"}], "rows": ["r" * 16] * 16}
+    parts = [makePart("body", None, -4, 0, -4, 8, 8, 8), makePart("nose", "body", -1, 3, 4, 2, 2, 2)]
+    answer = {
+        "designNotes": "",
+        "bodies": [{"entityId": "pet", "width": 0.5, "height": 0.5, "model": {"parts": parts}}],
+        "textures": [face],
+    }
+    return invention, answer
+
+
+class BodyTest(unittest.TestCase):
+    def testOldInventionGetsABody(self):
+        invention, answer = makeCreature()
+
+        class BodyInventor:
+            def giveBodies(self, definition):
+                return applyNewBodies(definition, answer)
+
+        with tempfile.TemporaryDirectory() as folder:
+            recipeBook = RecipeBook(str(Path(folder) / "test.db"))
+            recipeBook.add("a:b", "pet1", invention)
+            giveBodies(recipeBook, BodyInventor())
+            giveBodies(recipeBook, BodyInventor())
+            stored = recipeBook.findById("pet1")
+            recipeBook.connection.close()
+        self.assertEqual([], findProblems(invention))
+        self.assertEqual([], findProblems(stored["definition"]))
+        self.assertEqual(2, len(stored["definition"]["entities"][0]["model"]["parts"]))
+        # The second time there is nothing left to do.
+        self.assertEqual(2, stored["revision"])
+
+    def testBodyProblemsAreFound(self):
+        invention, answer = makeCreature()
+        answer["bodies"][0]["model"]["parts"][0]["parent"] = "nose"
+        self.assertEqual(2, len(findProblems(applyNewBodies(invention, answer))))
+        answer["bodies"][0]["model"]["parts"][0]["parent"] = "missing"
+        answer["bodies"][0]["height"] = 3
+        self.assertEqual(3, len(findProblems(applyNewBodies(invention, answer))))
+
+    def testReviewCanChangeABody(self):
+        invention, answer = makeCreature()
+        creature = applyNewBodies(invention, answer)
+        newModel = {"parts": [makePart("body", None, -4, 0, -4, 8, 10, 8)]}
+        review = {"looksGood": False, "textures": [], "models": [{"entityId": "pet", "model": newModel}]}
+        self.assertEqual(newModel, applyArtReview(creature, review)["entities"][0]["model"])
+
+    def testBodyIsDrawnWithItsFaceInFront(self):
+        invention, answer = makeCreature()
+        sheet = drawBodies(applyNewBodies(invention, answer))
+        colors = [sheet.crop((left, 0, left + 420, 420)).getcolors(200000) for left in (0, 840)]
+        redCounts = [sum(count for count, color in view if color[0] > 200 and color[1] == 0) for view in colors]
+        self.assertGreater(redCounts[0], 1000)
+        self.assertEqual(0, redCounts[1])
 
 
 if __name__ == "__main__":

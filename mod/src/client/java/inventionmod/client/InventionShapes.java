@@ -23,7 +23,21 @@ class InventionShapes {
 	private static final Map<Invention.Texture, List<Face>> FLAT_SHAPES = new WeakHashMap<>();
 
 	/** Four corners, starting at the top left of the picture and going down first. */
-	private record Face(Direction direction, Vector3f[] corners, float left, float top, float right, float bottom) {
+	record Face(Direction direction, Vector3f[] corners, float left, float top, float right, float bottom) {
+		/** A piece of this face. The first four numbers say which piece, from 0 to 1, and the last two how much texture it shows. */
+		Face cut(float pieceLeft, float pieceTop, float pieceRight, float pieceBottom, float textureWidth, float textureHeight) {
+			Vector3f[] pieceCorners = {
+					pointAt(pieceLeft, pieceTop), pointAt(pieceLeft, pieceBottom),
+					pointAt(pieceRight, pieceBottom), pointAt(pieceRight, pieceTop)
+			};
+			return new Face(direction, pieceCorners, 0, 0, textureWidth, textureHeight);
+		}
+
+		private Vector3f pointAt(float across, float down) {
+			Vector3f acrossStep = new Vector3f(corners[3]).sub(corners[0]).mul(across);
+			Vector3f downStep = new Vector3f(corners[1]).sub(corners[0]).mul(down);
+			return new Vector3f(corners[0]).add(acrossStep).add(downStep);
+		}
 	}
 
 	static void submitFlat(Invention invention, PoseStack poseStack, SubmitNodeCollector collector, int light, int overlay, boolean shimmers) {
@@ -63,7 +77,7 @@ class InventionShapes {
 		});
 	}
 
-	private static void drawFace(Face face, PoseStack.Pose pose, VertexConsumer buffer, int light, int overlay) {
+	static void drawFace(Face face, PoseStack.Pose pose, VertexConsumer buffer, int light, int overlay) {
 		drawCorner(face, 0, face.left, face.top, pose, buffer, light, overlay);
 		drawCorner(face, 1, face.left, face.bottom, pose, buffer, light, overlay);
 		drawCorner(face, 2, face.right, face.bottom, pose, buffer, light, overlay);
@@ -115,7 +129,7 @@ class InventionShapes {
 				left, top, left + PIXEL, top + PIXEL));
 	}
 
-	private static Face makeBoxFace(Direction direction, float west, float down, float north, float east, float up, float south,
+	static Face makeBoxFace(Direction direction, float west, float down, float north, float east, float up, float south,
 			float left, float top, float right, float bottom) {
 		Vector3f[] corners = switch (direction) {
 			case SOUTH -> corners(west, up, south, west, down, south, east, down, south, east, up, south);

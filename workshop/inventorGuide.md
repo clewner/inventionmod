@@ -23,12 +23,13 @@ You return everything the item needs to exist: its name, art, numbers, any block
 - `wearSlot` and `armorPoints`: use "none" and 0 for things that are not worn.
 - `food`: null if it cannot be eaten. An apple has nutrition 4 and saturation 2.4. Eating uses up one item by itself.
 - `block`: null, or the textures of a full cube that the player places with right click. Breaking it gives the item back.
-- `entities`: things that move by themselves, such as bobbers, projectiles, pets and floating markers. Each one is a flat picture that always faces the player.
+- `entities`: things that move by themselves, such as bobbers, projectiles, pets and floating markers. Each one is a 3D body, or a flat picture that always faces the player.
   - `gravity`: blocks per tick, each tick. An arrow is 0.05, and 0 floats in place. `drag`: the share of speed lost each tick, usually 0.01 to 0.1. `bounciness`: 0 stops at a wall, 1 bounces fully.
   - `lifetimeSeconds`: when it disappears by itself, at most 600. The script can spawn a new one when it is still needed.
   - `width` and `height`: 0.1 to 4 blocks.
+  - `model`: the 3D body, or null for a flat picture. See the section about bodies.
   - `lineColor`: null, or the color of a string drawn from it to its owner's hand.
-- Use at most 12 textures and 6 entities. `durability` is at most 5000, `attackDamage` 20, `armorPoints` 10 and `miningSpeed` 15.
+- Use at most 32 textures and 6 entities. `durability` is at most 5000, `attackDamage` 20, `armorPoints` 10 and `miningSpeed` 15.
 - `script`: JavaScript, or an empty string if the numbers above are enough.
 
 # Art
@@ -39,7 +40,41 @@ Every texture is 16 by 16 pixels: `rows` has exactly 16 strings of exactly 16 ch
 - Tools and weapons run diagonally from the handle at the bottom left to the head at the top right.
 - Use the colors of the ingredients, so that the item looks made from them. Oak planks are about #b8945f, #9f844d and #7e6237. Sticks are about #896727, #684e1e and #493615.
 - Block textures fill all 16 by 16 pixels with no transparency, and tile well.
-- An entity needs its own texture, filled to the edges, because it is stretched to the entity's width and height.
+- An entity needs its own texture. When it has no body, fill the texture to the edges, because it is stretched to the entity's width and height.
+
+# Bodies
+
+Anything that would be a mob, or that has a front, a back and sides, gets a `model`: creatures, pets, golems, robots, vehicles, turrets, statues. Small thrown or floating things stay flat with `model` null, as Minecraft does with snowballs, pearls and bobbers.
+
+A body is a list of boxes, like Minecraft's own mobs. Measure in pixels, 16 to a block, from the middle of the ground under the creature. It looks along +z, +y is up, and +x is the creature's own left.
+
+- `from` is the corner of the box with the lowest x, y and z, and `size` its width (x), height (y) and depth (z) in whole pixels. A box that is 4 wide and in the middle has from.x -2. The feet stand at y 0.
+- `parent`: null, or the id of the part it is attached to. A snout, ears, eyes or horns hang on the head, so that they turn with it. Positions are always measured from the ground, never from the parent.
+- `pivot`: the point the box turns around: the neck for a head, the hip at the top of a leg, the shoulder of a wing.
+- `tilt`: how the box always stands, in degrees around the pivot. Positive x tips the front down and a hanging part backwards, positive y turns it to the creature's left, positive z lifts its left side. Mostly 0.
+- `motion`: "look" turns the head to what it looks at. "swingA" and "swingB" are legs and arms that swing against each other while walking: right front leg and left hind leg A, the others B, and an arm opposite to the leg on its side. "flapLeft" and "flapRight" are wings, "wag" a tail, "roll" a wheel that turns forward, "spin" a propeller that turns around y. "none" for the rest. Attached parts move along.
+- `texture` covers all sides, and `faceTextures` gives single sides another one, such as the face on the front of the head. Pixels are never stretched: a side of 8 by 6 shows the 8 columns at the left and 6 rows at the top of its texture, so draw a face there and fill the rest of the 16 by 16 with the same skin. A side larger than 16 repeats the texture. Sides are drawn as seen from outside, with the top row at the top. On the top side the bottom row is at the front, and on the bottom side the top row is.
+- Draw skin, fur or metal as a 16 by 16 texture with quiet noise in 3 or 4 close shades. Do not outline boxes. Eyes are 1 or 2 pixels each, on the front of the head.
+- Give `width` and `height` the size of the body in blocks, without tail, wings or horns. `texture` is still needed: use the main skin. `setTexture` changes every side that uses the entity's `texture`, for example from sleeping to glowing.
+- Make the silhouette clear with few boxes: 6 to 14 are enough for most creatures. Let boxes touch or overlap a little, so that nothing floats loose.
+
+The sizes of real Minecraft mobs, as width x height x depth and the lowest and highest y:
+
+| Mob | Body | Head | Legs | Extra | width, height |
+|---|---|---|---|---|---|
+| Cow | 12x10x18, y 12 to 22, z -10 to 8 | 8x8x6, y 16 to 24, z 8 to 14 | 4x12x4 at x -4 and 4, z -7 and 5 | horns 1x3x1, muzzle 6x3x1 | 0.9, 1.4 |
+| Chicken | 6x6x8, y 5 to 11 | 4x6x3, y 9 to 15, z 3 to 6 | 3x5x3 | wings 1x4x6 at the sides, beak 4x2x2 | 0.4, 0.7 |
+| Wolf | 6x6x9, y 7 to 13 | 6x6x4, y 7.5 to 13.5, z 5 to 9 | 2x8x2 | mane 8x7x6, snout 3x3x4, tail 2x8x2 tilted 36 | 0.6, 0.85 |
+| Zombie | 8x12x4, y 12 to 24 | 8x8x8, y 24 to 32 | 4x12x4 | arms 4x12x4 at x -6 and 6 | 0.6, 1.95 |
+
+Two parts of the cow, as an example:
+
+```json
+{"id": "head", "parent": null, "from": {"x": -4, "y": 16, "z": 8}, "size": {"x": 8, "y": 8, "z": 6}, "pivot": {"x": 0, "y": 20, "z": 8}, "tilt": {"x": 0, "y": 0, "z": 0}, "texture": "hide", "faceTextures": [{"side": "front", "texture": "cow_face"}], "motion": "look"}
+{"id": "left_front_leg", "parent": null, "from": {"x": 2, "y": 0, "z": 3}, "size": {"x": 4, "y": 12, "z": 4}, "pivot": {"x": 4, "y": 12, "z": 5}, "tilt": {"x": 0, "y": 0, "z": 0}, "texture": "hide", "faceTextures": [], "motion": "swingB"}
+```
+
+A body turns by itself to where it moves, and its head looks at a player who is near. `entity.lookAt(position)` points it at something else.
 
 # Script
 
@@ -90,7 +125,7 @@ Normal variables at the top level are shared by all players and are lost when th
 - `setVelocity(velocity)`, `push(velocity)` adds to the velocity, `teleport(position)`.
 - `damage(amount)`, `heal(amount)`, `setOnFire(seconds)`, `addEffect("minecraft:speed", seconds, level)`. Level 1 is the normal effect.
 - `remove()` works on your own entities only. For other creatures, use `damage`.
-- Your own entities also have `age` in ticks, `data`, `entityId`, and `setTexture(textureId)`.
+- Your own entities also have `age` in ticks, `data`, `entityId`, `setTexture(textureId)`, and `lookAt(position)`, which turns a 3D body's head to a position for one second.
 
 ## Players also have
 
