@@ -1,0 +1,130 @@
+"""The shared workshop. Every game with the mod talks to this, so everyone has the same inventions."""
+
+import datetime
+import logging
+import os
+import threading
+import uuid
+
+from flask import Flask, jsonify, request
+
+from recipe import isValidRecipe, makeRecipeKey
+
+logger = logging.getLogger("workshop")
+highestRepairCount = 3
+changesPerPage = 100
+
+
+def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayForOneAddress=30):
+    application = Flask(__name__)
+    application.config["MAX_CONTENT_LENGTH"] = 16 * 1024
+
+    lock = threading.Lock()
+    recipesInProgress = set()
+    repairsInProgress = set()
+    failedRecipes = {}
+
+    def tryToSpend():
+        today = datetime.date.today().isoformat()
+        limits = {
+            "everyone": inventionsPerDay,
+            f"address {request.remote_addr}": inventionsPerDayForOneAddress,
+        }
+        return recipeBook.tryToUse(today, limits)
+
+    def inventInBackground(recipeKey, recipe):
+        try:
+            definition = inventor.invent(recipe)
+            recipeBook.add(recipeKey, uuid.uuid4().hex[:12], definition)
+        except Exception:
+            logger.exception("Could not invent %s", recipeKey)
+            with lock:
+                failedRecipes[recipeKey] = "The inventor could not finish this one. Try again."
+        finally:
+            with lock:
+                recipesInProgress.discard(recipeKey)
+
+    def repairInBackground(invention, errorText):
+        try:
+            definition = inventor.repair(invention["definition"], errorText)
+            recipeBook.replaceDefinition(invention["id"], definition)
+        except Exception:
+            logger.exception("Could not repair %s", invention["id"])
+        finally:
+            with lock:
+                repairsInProgress.discard(invention["id"])
+
+    @application.post("/inventions")
+    def requestInvention():
+        """Games call this again every few seconds until the status is no longer 'inventing'."""
+        body = request.get_json(silent=True)
+        recipe = body.get("recipe") if isinstance(body, dict) else None
+        if not isValidRecipe(recipe):
+            return jsonify(status="failed", message="That is not a valid recipe."), 400
+        recipeKey = makeRecipeKey(recipe)
+
+        with lock:
+            invention = recipeBook.findByRecipe(recipeKey)
+            if invention is not None:
+                return jsonify(status="ready", invention=invention)
+            if recipeKey in recipesInProgress:
+                return jsonify(status="inventing")
+            if recipeKey in failedRecipes:
+                return jsonify(status="failed", message=failedRecipes.pop(recipeKey))
+            if not tryToSpend():
+                return jsonify(status="failed", message="The workshop is out of ideas for today."), 429
+            recipesInProgress.add(recipeKey)
+
+        threading.Thread(target=inventInBackground, args=(recipeKey, recipe), daemon=True).start()
+        return jsonify(status="inventing")
+
+    @application.get("/inventions")
+    def listInventions():
+        changeNumber = request.args.get("after", default=0, type=int)
+        return jsonify(inventions=recipeBook.listChangesAfter(changeNumber, changesPerPage))
+
+    @application.post("/inventions/<inventionId>/problems")
+    def reportProblem(inventionId):
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify(status="failed"), 400
+        invention = recipeBook.findById(inventionId)
+        if invention is None:
+            return jsonify(status="failed"), 404
+
+        with lock:
+            isOldReport = body.get("revision") != invention["revision"]
+            isBusy = inventionId in repairsInProgress
+            if isOldReport or isBusy or invention["repairCount"] >= highestRepairCount or not tryToSpend():
+                return jsonify(status="ignored")
+            repairsInProgress.add(inventionId)
+            recipeBook.countRepair(inventionId)
+
+        errorText = str(body.get("error", ""))[:2000]
+        threading.Thread(target=repairInBackground, args=(invention, errorText), daemon=True).start()
+        return jsonify(status="repairing")
+
+    return application
+
+
+def startWorkshop():
+    from inventor import Inventor
+    from recipeBook import RecipeBook
+
+    logging.basicConfig(level=logging.INFO)
+    recipeBook = RecipeBook(os.environ.get("WORKSHOP_DATABASE", "inventions.db"))
+    workshop = createWorkshop(
+        recipeBook,
+        Inventor(),
+        inventionsPerDay=int(os.environ.get("INVENTIONS_PER_DAY", "200")),
+        inventionsPerDayForOneAddress=int(os.environ.get("INVENTIONS_PER_DAY_FOR_ONE_ADDRESS", "30")),
+    )
+    workshop.run(
+        host=os.environ.get("WORKSHOP_HOST", "127.0.0.1"),
+        port=int(os.environ.get("PORT", "8787")),
+        threaded=True,
+    )
+
+
+if __name__ == "__main__":
+    startWorkshop()

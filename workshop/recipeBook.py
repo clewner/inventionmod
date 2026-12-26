@@ -1,0 +1,105 @@
+"""Stores every invention in one database file."""
+
+import json
+import sqlite3
+import threading
+
+
+class RecipeBook:
+    def __init__(self, databasePath):
+        self.lock = threading.Lock()
+        self.connection = sqlite3.connect(databasePath, check_same_thread=False)
+        self.connection.execute("""
+            CREATE TABLE IF NOT EXISTS inventions (
+                recipeKey TEXT PRIMARY KEY,
+                inventionId TEXT UNIQUE NOT NULL,
+                revision INTEGER NOT NULL,
+                changeNumber INTEGER NOT NULL,
+                repairCount INTEGER NOT NULL,
+                definition TEXT NOT NULL
+            )
+        """)
+        self.connection.execute("""
+            CREATE TABLE IF NOT EXISTS usage (
+                day TEXT NOT NULL,
+                requester TEXT NOT NULL,
+                amount INTEGER NOT NULL,
+                PRIMARY KEY (day, requester)
+            )
+        """)
+        self.connection.commit()
+
+    def readRow(self, row):
+        if row is None:
+            return None
+        return {
+            "recipeKey": row[0],
+            "id": row[1],
+            "revision": row[2],
+            "changeNumber": row[3],
+            "repairCount": row[4],
+            "definition": json.loads(row[5]),
+        }
+
+    def findByRecipe(self, recipeKey):
+        with self.lock:
+            row = self.connection.execute("SELECT * FROM inventions WHERE recipeKey = ?", (recipeKey,)).fetchone()
+        return self.readRow(row)
+
+    def findById(self, inventionId):
+        with self.lock:
+            row = self.connection.execute("SELECT * FROM inventions WHERE inventionId = ?", (inventionId,)).fetchone()
+        return self.readRow(row)
+
+    def listChangesAfter(self, changeNumber, limit):
+        with self.lock:
+            rows = self.connection.execute(
+                "SELECT * FROM inventions WHERE changeNumber > ? ORDER BY changeNumber LIMIT ?",
+                (changeNumber, limit),
+            ).fetchall()
+        return [self.readRow(row) for row in rows]
+
+    def nextChangeNumber(self):
+        highest = self.connection.execute("SELECT MAX(changeNumber) FROM inventions").fetchone()[0]
+        return (highest or 0) + 1
+
+    def add(self, recipeKey, inventionId, definition):
+        with self.lock:
+            self.connection.execute(
+                "INSERT INTO inventions VALUES (?, ?, 1, ?, 0, ?)",
+                (recipeKey, inventionId, self.nextChangeNumber(), json.dumps(definition)),
+            )
+            self.connection.commit()
+
+    def replaceDefinition(self, inventionId, definition):
+        with self.lock:
+            self.connection.execute(
+                "UPDATE inventions SET revision = revision + 1, changeNumber = ?, definition = ? WHERE inventionId = ?",
+                (self.nextChangeNumber(), json.dumps(definition), inventionId),
+            )
+            self.connection.commit()
+
+    def countRepair(self, inventionId):
+        with self.lock:
+            self.connection.execute(
+                "UPDATE inventions SET repairCount = repairCount + 1 WHERE inventionId = ?", (inventionId,)
+            )
+            self.connection.commit()
+
+    def tryToUse(self, day, limits):
+        """limits maps each requester to its highest amount for the day. Counts one use, or returns False."""
+        with self.lock:
+            for requester, limit in limits.items():
+                row = self.connection.execute(
+                    "SELECT amount FROM usage WHERE day = ? AND requester = ?", (day, requester)
+                ).fetchone()
+                if row is not None and row[0] >= limit:
+                    return False
+            for requester in limits:
+                self.connection.execute(
+                    "INSERT INTO usage VALUES (?, ?, 1) "
+                    "ON CONFLICT (day, requester) DO UPDATE SET amount = amount + 1",
+                    (day, requester),
+                )
+            self.connection.commit()
+            return True
