@@ -34,6 +34,7 @@ import inventionmod.InventionMod;
 import inventionmod.behavior.ScriptRunner;
 import inventionmod.invention.Invention;
 import inventionmod.invention.InventionLibrary;
+import inventionmod.invention.InventionView;
 import inventionmod.invention.RecipeShape;
 import inventionmod.network.InventionPackets.InventAnswer;
 import inventionmod.network.InventionPackets.InventRequest;
@@ -58,8 +59,8 @@ public class InventionServer {
 	private static long lastChangeNumber;
 	private static boolean isUpdating;
 	private static final Set<WaitingRequest> WAITING_REQUESTS = new HashSet<>();
-	/** The ids of the inventions that each player came across since joining. */
-	private static final Map<UUID, Set<String>> SEEN_INVENTIONS = new HashMap<>();
+	/** What each player got to know since joining, by the ids of the player and the invention. */
+	private static final Map<UUID, Map<String, InventionView>> VIEWS = new HashMap<>();
 
 	/** One recipe that one player is waiting for. A player can wait for several at once. */
 	private record WaitingRequest(UUID playerId, String recipeKey) {
@@ -82,7 +83,7 @@ public class InventionServer {
 			InventionLibrary.SERVER.clear();
 			ScriptRunner.clear();
 			WAITING_REQUESTS.clear();
-			SEEN_INVENTIONS.clear();
+			VIEWS.clear();
 		});
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
 			if (server.getTickCount() % TICKS_BETWEEN_UPDATES == 1) {
@@ -92,9 +93,9 @@ public class InventionServer {
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> continueWaiting(handler.player));
 		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, isAlive) -> continueWaiting(newPlayer));
 		ServerPlayConnectionEvents.DISCONNECT.register(
-				(handler, server) -> SEEN_INVENTIONS.remove(handler.player.getUUID()));
+				(handler, server) -> VIEWS.remove(handler.player.getUUID()));
 		ServerPlayNetworking.registerGlobalReceiver(InventionQuestion.TYPE,
-				(question, context) -> explain(context.player(), question.inventionId()));
+				(question, context) -> showItem(context.player(), question.inventionId()));
 		ServerPlayNetworking.registerGlobalReceiver(InventRequest.TYPE,
 				(request, context) -> handleRequest(context.player(), request));
 	}
@@ -111,15 +112,38 @@ public class InventionServer {
 		loadSavedInventions(address);
 	}
 
-	/** Tells one player's game what an invention looks like, because the player came across it. */
-	private static void explain(ServerPlayer player, String inventionId) {
-		Set<String> seenIds = SEEN_INVENTIONS.computeIfAbsent(player.getUUID(), playerId -> new HashSet<>());
-		if (seenIds.size() >= MOST_SEEN_BY_ONE_PLAYER || !seenIds.add(inventionId)) {
-			return;
+	/** The player's game came across an item that it does not know, and gets to know what it looks like. */
+	private static void showItem(ServerPlayer player, String inventionId) {
+		Map<String, InventionView> views = VIEWS.computeIfAbsent(player.getUUID(), playerId -> new HashMap<>());
+		if (views.size() < MOST_SEEN_BY_ONE_PLAYER && !views.containsKey(inventionId)) {
+			views.put(inventionId, new InventionView());
+			sendView(player, inventionId);
 		}
+	}
+
+	/** The player has the item, so their game has to know which clicks do something. */
+	public static void showOwned(ServerPlayer player, String inventionId) {
+		if (viewOf(player, inventionId).noticeOwned()) {
+			sendView(player, inventionId);
+		}
+	}
+
+	/** Something that an invention made has come into the player's view. */
+	public static void showEntity(ServerPlayer player, String inventionId, String entityId) {
+		if (viewOf(player, inventionId).noticeEntity(entityId)) {
+			sendView(player, inventionId);
+		}
+	}
+
+	private static InventionView viewOf(ServerPlayer player, String inventionId) {
+		return VIEWS.computeIfAbsent(player.getUUID(), playerId -> new HashMap<>())
+				.computeIfAbsent(inventionId, id -> new InventionView());
+	}
+
+	private static void sendView(ServerPlayer player, String inventionId) {
 		Invention invention = InventionLibrary.SERVER.findById(inventionId);
 		if (invention != null) {
-			ServerPlayNetworking.send(player, InventionInfo.of(invention));
+			ServerPlayNetworking.send(player, InventionInfo.of(invention, viewOf(player, inventionId)));
 		}
 	}
 
@@ -134,10 +158,9 @@ public class InventionServer {
 		InventionLibrary.SERVER.add(invention);
 		ScriptRunner.load(invention);
 
-		InventionInfo info = InventionInfo.of(invention);
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-			if (SEEN_INVENTIONS.getOrDefault(player.getUUID(), Set.of()).contains(invention.id)) {
-				ServerPlayNetworking.send(player, info);
+			if (VIEWS.getOrDefault(player.getUUID(), Map.of()).containsKey(invention.id)) {
+				sendView(player, invention.id);
 			}
 			// Someone may have this recipe in the grid already, so let the grid look again.
 			if (player.containerMenu instanceof AbstractCraftingMenu menu) {

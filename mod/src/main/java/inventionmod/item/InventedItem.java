@@ -29,6 +29,7 @@ import inventionmod.behavior.Behavior;
 import inventionmod.block.InventedBlockEntity;
 import inventionmod.invention.Invention;
 import inventionmod.invention.InventionLibrary;
+import inventionmod.workshop.InventionServer;
 
 /** The one item behind all inventions. It passes everything that happens to the invention's script. */
 public class InventedItem extends Item {
@@ -159,7 +160,11 @@ public class InventedItem extends Item {
 	@Override
 	public void inventoryTick(ItemStack stack, ServerLevel level, Entity owner, @Nullable EquipmentSlot slot) {
 		Invention invention = InventionLibrary.SERVER.findByItem(stack);
-		if (invention == null || slot == null || !(owner instanceof ServerPlayer player)) {
+		if (invention == null || !(owner instanceof ServerPlayer player)) {
+			return;
+		}
+		InventionServer.showOwned(player, invention.id);
+		if (slot == null) {
 			return;
 		}
 		boolean isHeld = slot == EquipmentSlot.MAINHAND || slot == EquipmentSlot.OFFHAND;

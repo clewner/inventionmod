@@ -3,11 +3,12 @@
 	"id": "inventionmod",
 	"version": "${version}",
 	"name": "Invention Mod",
-	"description": "Craft something that does not exist, press Invent, and it exists for everyone.",
+	"description": "Craft something that does not exist, press Invent, and it exists.",
 	"authors": ["Isaac"],
 	"license": "All-Rights-Reserved",
 	"environment": "*",
 	"accessWidener": "inventionmod.classtweaker",
+	"mixins": ["inventionmod.mixins.json"],
 	"entrypoints": {
 		"main": ["inventionmod.InventionMod"],
 		"client": ["inventionmod.client.InventionModClient"]

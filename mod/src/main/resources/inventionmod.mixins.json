@@ -1,0 +1,15 @@
+{
+	"required": true,
+	"package": "inventionmod.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"mixins": [
+		"BlockEntityPacketMixin",
+		"ChunkBlockEntityMixin",
+		"EntityDataValueMixin",
+		"EquipmentPacketMixin",
+		"ItemStackMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

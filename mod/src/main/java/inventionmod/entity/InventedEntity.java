@@ -10,6 +10,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
@@ -34,6 +35,7 @@ import inventionmod.behavior.Behavior;
 import inventionmod.behavior.ScriptData;
 import inventionmod.invention.Invention;
 import inventionmod.invention.InventionLibrary;
+import inventionmod.workshop.InventionServer;
 
 /** Anything an invention puts in the world that moves by itself, such as a bobber or a projectile. */
 public class InventedEntity extends Entity implements ScriptData.Storage {
@@ -95,6 +97,12 @@ public class InventedEntity extends Entity implements ScriptData.Storage {
 		if (accessor.equals(ENTITY_ID)) {
 			refreshDimensions();
 		}
+	}
+
+	@Override
+	public void startSeenByPlayer(ServerPlayer player) {
+		super.startSeenByPlayer(player);
+		InventionServer.showEntity(player, inventionId(), entityId());
 	}
 
 	@Override

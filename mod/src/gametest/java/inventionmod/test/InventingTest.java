@@ -5,6 +5,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -20,6 +21,8 @@ import net.fabricmc.fabric.api.menu.v1.ExtendedMenuProvider;
 import net.minecraft.client.gui.screens.inventory.CraftingScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -27,6 +30,8 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.animal.cow.Cow;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.AbstractCraftingMenu;
 import net.minecraft.world.inventory.ContainerLevelAccess;
@@ -36,10 +41,17 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.component.BundleContents;
+import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ShelfBlockEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.block.CropBlock;
 
 import inventionmod.ModContent;
+import inventionmod.behavior.Behavior;
 import inventionmod.entity.InventedEntity;
 import inventionmod.invention.Invention;
 import inventionmod.invention.InventionLibrary;
@@ -407,7 +419,9 @@ public class InventingTest implements FabricClientGameTest {
 		});
 		check(heard.stream().anyMatch(message -> message.contains("Hello everyone")), "The second player should hear normal messages");
 		for (String message : heard) {
-			boolean isSecret = message.contains("invented") || message.contains("InventionInfo");
+			// Its game gets the look of the bobber, because the bobber was in view.
+			boolean isSecret = Stream.of("invented", "Bobber Rod", "Plank Paddle", "Sprout Crate", "Cast into water", "function")
+					.anyMatch(message.replace("\"scriptFunctions\":[]", "")::contains);
 			check(!isSecret, "The second player should not have been told: " + message);
 		}
 		boolean knowsRecipe = context.computeOnClient(client -> InventionLibrary.CLIENT.all().stream()
@@ -415,31 +429,108 @@ public class InventingTest implements FabricClientGameTest {
 		check(!knowsRecipe, "A player's game should not know recipes");
 	}
 
-	/** After joining again, a game knows what the player holds, and learns about other things when they appear. */
+	/** After joining again, a game learns about an invention bit by bit: first its look, and the rest when it is needed. */
 	private void testOnlySeenInventionsAreKnown(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
 		context.waitTicks(20);
-		check(InventionLibrary.SERVER.all().size() >= 3, "The server should know every invention");
-		List<String> names = knownNames(context);
-		check(!names.contains("Bobber Rod"), "The game should not know about the rod before it is seen, but knows " + names);
+		ItemStack rod = server.computeOnServer(minecraftServer -> InventionStacks.create(InventionLibrary.SERVER.all().stream()
+				.filter(invention -> invention.definition.name.equals("Bobber Rod")).findFirst().orElseThrow(), 1));
+		String rodId = rod.get(ModContent.INVENTION_ID);
+		check(context.computeOnClient(client -> InventionLibrary.CLIENT.findById(rodId)) == null, "The rod was not seen yet");
 
-		server.runOnServer(minecraftServer -> {
-			Invention rod = InventionLibrary.SERVER.all().stream()
-					.filter(invention -> invention.definition.name.equals("Bobber Rod")).findFirst().orElseThrow();
-			ServerPlayer player = connection.getServerPlayer();
-			ItemEntity item = new ItemEntity(player.level(), player.getX(), player.getY() + 1, player.getZ() + 2, InventionStacks.create(rod, 1));
+		// A second player holds the rod. There is one on the ground, in a frame, on a shelf and in a bundle too.
+		BlockPos home = server.computeOnServer(minecraftServer -> connection.getServerPlayer().blockPosition());
+		BlockPos shelf = home.offset(3, 1, 4);
+		SecondPlayer secondPlayer = server.computeOnServer(minecraftServer -> {
+			var level = connection.getServerLevel();
+			SecondPlayer other = SecondPlayer.join(minecraftServer);
+			other.player().setGameMode(GameType.SURVIVAL);
+			other.player().teleportTo(home.getX() + 0.5, home.getY(), home.getZ() + 3.5);
+			other.player().setItemInHand(InteractionHand.MAIN_HAND, rod.copy());
+			ItemStack bundle = new ItemStack(Items.BUNDLE);
+			bundle.set(DataComponents.BUNDLE_CONTENTS, BundleContents.EMPTY.copyWithContents(Stream.of(rod.copy())));
+			other.player().setItemInHand(InteractionHand.OFF_HAND, bundle);
+			// Without a game behind it, nothing else makes this player look at its own hands.
+			other.player().doTick();
+
+			ItemEntity item = new ItemEntity(level, home.getX() - 1.5, home.getY() + 1, home.getZ() + 3.5, rod.copy());
 			item.setNeverPickUp();
-			player.level().addFreshEntity(item);
+			level.addFreshEntity(item);
+			level.setBlockAndUpdate(home.offset(-3, 1, 5), Blocks.OAK_PLANKS.defaultBlockState());
+			ItemFrame frame = new ItemFrame(level, home.offset(-3, 1, 4), Direction.NORTH);
+			frame.setItem(rod.copy());
+			level.addFreshEntity(frame);
+			level.setBlockAndUpdate(shelf, Blocks.OAK_SHELF.defaultBlockState());
+			ShelfBlockEntity shelfEntity = (ShelfBlockEntity) level.getBlockEntity(shelf);
+			shelfEntity.setItem(1, rod.copy());
+			shelfEntity.setChanged();
+			level.sendBlockUpdated(shelf, shelfEntity.getBlockState(), shelfEntity.getBlockState(), Block.UPDATE_ALL);
+			return other;
 		});
-		context.getInput().lookAt(0, 25);
-		context.waitTicks(20);
-		names = knownNames(context);
-		check(names.contains("Bobber Rod"), "The game should know the rod once it is in view, but knows " + names);
+		context.getInput().lookAt(0, 10);
+		context.waitTicks(30);
 		context.takeScreenshot("invention_seen_for_the_first_time");
+
+		context.runOnClient(client -> {
+			Player other = client.level.players().stream().filter(player -> player != client.player).findFirst().orElseThrow();
+			checkOnlyLook(other.getMainHandItem(), "in another player's hand");
+			BundleContents contents = other.getOffhandItem().get(DataComponents.BUNDLE_CONTENTS);
+			checkOnlyLook(contents.itemCopies().findFirst().orElseThrow(), "in another player's bundle");
+			AABB surroundings = client.player.getBoundingBox().inflate(8);
+			checkOnlyLook(client.level.getEntitiesOfClass(ItemEntity.class, surroundings,
+					item -> item.getItem().is(ModContent.ITEM)).getFirst().getItem(), "on the ground");
+			checkOnlyLook(client.level.getEntitiesOfClass(ItemFrame.class, surroundings).getFirst().getItem(), "in a frame");
+			checkOnlyLook(((ShelfBlockEntity) client.level.getBlockEntity(shelf)).getItem(1), "on a shelf");
+
+			Invention known = InventionLibrary.CLIENT.findById(rodId);
+			check(known != null && !known.definition.itemTexture.isEmpty(), "The game should know what the rod looks like");
+			check(known.definition.name.isEmpty() && known.definition.description.isEmpty(), "The name should be hidden");
+			check(known.scriptFunctions.isEmpty(), "The functions should be hidden, but are " + known.scriptFunctions);
+			check(known.definition.entities.isEmpty(), "The bobber should be hidden until it is thrown");
+			check(known.definition.textures.size() == 1, "Only the rod's own texture should be known");
+		});
+		String deathMessage = server.computeOnServer(minecraftServer -> rod.getDisplayName().getStyle().getHoverEvent().toString());
+		check(!deathMessage.contains("Cast into water"), "Pointing at the name in chat should not show the description");
+		boolean stillHasDetails = server.computeOnServer(minecraftServer ->
+				secondPlayer.player().getMainHandItem().has(DataComponents.LORE));
+		check(stillHasDetails, "The real item should keep its details");
+
+		// The rod is in the player's own inventory now, so the tooltip shows everything.
+		server.runOnServer(minecraftServer -> connection.getServerPlayer().getInventory().setItem(5, rod.copy()));
+		context.waitTicks(5);
+		context.runOnClient(client -> {
+			ItemStack own = client.player.getInventory().getItem(5);
+			check(own.getHoverName().getString().equals("Bobber Rod") && own.has(DataComponents.LORE), "An owner should see the details");
+			Invention known = InventionLibrary.CLIENT.findById(rodId);
+			check(known.scriptFunctions.equals(Set.of("onUse")), "An owner's game should only know the click, not " + known.scriptFunctions);
+			check(known.definition.entities.isEmpty(), "The bobber should still be hidden");
+		});
+
+		// Another player throws the bobber.
+		server.runOnServer(minecraftServer -> {
+			Invention invention = InventionLibrary.SERVER.findById(rodId);
+			Behavior.forItem(invention, connection.getServerLevel(), secondPlayer.player(),
+					secondPlayer.player().getMainHandItem(), EquipmentSlot.MAINHAND).run("onUse");
+		});
+		context.waitTicks(5);
+		context.runOnClient(client -> {
+			Invention known = InventionLibrary.CLIENT.findById(rodId);
+			check(known.definition.entities.size() == 1, "The bobber should be known once it is in view");
+			check(known.definition.entities.getFirst().gravity == 0, "How the bobber moves should stay on the server");
+		});
+		server.runOnServer(minecraftServer -> {
+			minecraftServer.getPlayerList().remove(secondPlayer.player());
+			connection.getServerPlayer().getInventory().setItem(5, ItemStack.EMPTY);
+		});
+		context.waitTicks(2);
 	}
 
-	private static List<String> knownNames(ClientGameTestContext context) {
-		return context.computeOnClient(client -> InventionLibrary.CLIENT.all().stream()
-				.map(invention -> invention.definition.name).toList());
+	private static void checkOnlyLook(ItemStack stack, String place) {
+		boolean isInvention = stack.is(ModContent.ITEM) && stack.has(ModContent.INVENTION_ID);
+		check(isInvention, "The rod should be visible " + place + ", not " + stack);
+		boolean isHidden = !stack.has(DataComponents.ITEM_NAME) || stack.getHoverName().getString().equals("Unknown Invention");
+		boolean hasStats = stack.has(DataComponents.MAX_DAMAGE) || stack.has(DataComponents.USE_COOLDOWN)
+				|| !stack.getOrDefault(DataComponents.LORE, ItemLore.EMPTY).lines().isEmpty();
+		check(isHidden && !hasStats, "The details should be hidden " + place + ", but are " + stack.getComponents());
 	}
 
 	private static boolean isButtonVisible(ClientGameTestContext context) {

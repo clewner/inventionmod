@@ -79,7 +79,10 @@ public class InventedBlockEntity extends BlockEntity implements ScriptData.Stora
 
 	@Override
 	public CompoundTag getUpdateTag(HolderGetter.Provider registries) {
-		return saveWithoutMetadata(registries);
+		// What the script remembers stays on the server.
+		CompoundTag tag = new CompoundTag();
+		tag.putString("invention", inventionId);
+		return tag;
 	}
 
 	@Override

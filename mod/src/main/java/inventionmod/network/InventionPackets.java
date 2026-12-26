@@ -10,6 +10,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 import inventionmod.InventionMod;
 import inventionmod.invention.Invention;
+import inventionmod.invention.InventionView;
 
 /** The messages between a player's game and the game server. */
 public class InventionPackets {
@@ -65,18 +66,14 @@ public class InventionPackets {
 		}
 	}
 
-	/** Everything a player's game needs to show one invention. The script and the recipe stay on the server. */
+	/** What a player's game needs to show one invention, as far as this player may know it. See InventionView. */
 	public record InventionInfo(String json) implements CustomPacketPayload {
 		public static final Type<InventionInfo> TYPE = new Type<>(InventionMod.id("invention_info"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, InventionInfo> CODEC =
 				StreamCodec.composite(ByteBufCodecs.stringUtf8(200_000), InventionInfo::json, InventionInfo::new);
 
-		public static InventionInfo of(Invention invention) {
-			Invention copy = GSON.fromJson(GSON.toJson(invention), Invention.class);
-			copy.definition.script = "";
-			copy.recipeFingerprint = "";
-			copy.changeNumber = 0;
-			return new InventionInfo(GSON.toJson(copy));
+		public static InventionInfo of(Invention invention, InventionView view) {
+			return new InventionInfo(GSON.toJson(view.copyVisibleParts(invention)));
 		}
 
 		public Invention read() {

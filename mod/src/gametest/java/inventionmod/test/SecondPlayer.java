@@ -13,9 +13,11 @@ import net.minecraft.server.network.CommonListenerCookie;
 
 /** A player without a game behind it, which remembers everything the server sends. */
 class SecondPlayer {
+	private final ServerPlayer player;
 	private final EmbeddedChannel channel;
 
-	private SecondPlayer(EmbeddedChannel channel) {
+	private SecondPlayer(ServerPlayer player, EmbeddedChannel channel) {
+		this.player = player;
 		this.channel = channel;
 	}
 
@@ -23,9 +25,13 @@ class SecondPlayer {
 		CommonListenerCookie cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), "SecondPlayer"), false);
 		ServerPlayer player = new ServerPlayer(server, server.overworld(), cookie.gameProfile(), cookie.clientInformation());
 		Connection connection = new Connection(PacketFlow.SERVERBOUND);
-		SecondPlayer secondPlayer = new SecondPlayer(new EmbeddedChannel(connection));
+		SecondPlayer secondPlayer = new SecondPlayer(player, new EmbeddedChannel(connection));
 		server.getPlayerList().placeNewPlayer(connection, player, cookie);
 		return secondPlayer;
+	}
+
+	ServerPlayer player() {
+		return player;
 	}
 
 	List<String> listMessages() {
