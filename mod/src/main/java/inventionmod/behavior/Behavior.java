@@ -21,6 +21,8 @@ import org.jspecify.annotations.Nullable;
 import inventionmod.InventionMod;
 import inventionmod.ModContent;
 import inventionmod.block.InventedBlockEntity;
+import inventionmod.code.CodeRunner;
+import inventionmod.code.InventionEvent;
 import inventionmod.entity.InventedEntity;
 import inventionmod.invention.Invention;
 import inventionmod.script.InventionScript;
@@ -93,9 +95,18 @@ public class Behavior {
 		return this;
 	}
 
-	/** Runs one function of the script. Returns true only if the script returned true. */
+	/** Runs one function of the code and the script. Returns true only if one of them returned true. */
 	public boolean run(String functionName) {
-		if (!invention.hasFunction(functionName)) {
+		boolean isHandledByCode = CodeRunner.handleEvent(invention, functionName, createCodeEvent());
+		return runScript(functionName) || isHandledByCode;
+	}
+
+	private InventionEvent createCodeEvent() {
+		return new InventionEvent(level, player, holder, stack, entity, target, blockPosition, blockState, face, blockEntity);
+	}
+
+	private boolean runScript(String functionName) {
+		if (!invention.scriptFunctions.contains(functionName)) {
 			return false;
 		}
 		return ScriptRunner.run(invention, loadedScript -> {

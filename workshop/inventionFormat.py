@@ -127,6 +127,7 @@ inventionSchema = makeObject({
     "entities": {"type": "array", "items": entitySchema},
     "overlays": overlaysSchema,
     "script": text,
+    "code": text,
 })
 
 artReviewSchema = makeObject({
@@ -257,6 +258,10 @@ def findProblems(invention):
         problems.append("Use at most 6 entities.")
     if len(invention["script"]) > 40000:
         problems.append("The script must be shorter than 40000 characters.")
+
+    # Inventions from before inventions had their own code do not have this field.
+    if len(invention.get("code", "")) > 60000:
+        problems.append("The code must be shorter than 60000 characters.")
 
     problems += findRangeProblem("The length of name", len(invention["name"].strip()), 1, 40)
     problems += findRangeProblem("The length of description", len(invention["description"]), 1, 160)

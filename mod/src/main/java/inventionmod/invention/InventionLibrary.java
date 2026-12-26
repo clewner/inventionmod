@@ -44,6 +44,11 @@ public class InventionLibrary {
 		changeListener.accept(invention);
 	}
 
+	public void remove(Invention invention) {
+		inventionsById.remove(invention.id);
+		inventionsByRecipe.remove(invention.recipeFingerprint);
+	}
+
 	public void clear() {
 		inventionsById.clear();
 		inventionsByRecipe.clear();

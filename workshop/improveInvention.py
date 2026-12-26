@@ -6,6 +6,7 @@ Use it like this: python improveInvention.py "Copper Scope" "Use the zoom and an
 import os
 import sys
 
+from codeLab import makeCodeLab
 from inventor import Inventor
 from recipeBook import RecipeBook
 
@@ -46,9 +47,10 @@ def main():
     print(f"This asks Claude to change {len(found)} invention(s) called {name}. It costs about as much as a new invention.")
     if input("Continue? (yes/no) ").strip().lower() != "yes":
         return
+    inventor = Inventor(makeCodeLab())
     for invention in found:
         try:
-            improveInvention(recipeBook, Inventor(), invention, wish)
+            improveInvention(recipeBook, inventor, invention, wish)
         except Exception as problem:
             print(f"This did not work, so it stays as it was: {problem}")
             continue

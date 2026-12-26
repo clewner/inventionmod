@@ -5,6 +5,8 @@ import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import inventionmod.code.CodeRunner;
+import inventionmod.code.InventionCommands;
 import inventionmod.network.InventionPackets;
 import inventionmod.screen.ScreenEffects;
 import inventionmod.workshop.InventionServer;
@@ -18,6 +20,8 @@ public class InventionMod implements ModInitializer {
 		ModContent.register();
 		InventionPackets.register();
 		ScreenEffects.register();
+		CodeRunner.register();
+		InventionCommands.register();
 		InventionServer.register();
 	}
 

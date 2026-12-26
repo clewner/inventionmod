@@ -5,6 +5,9 @@ import sqlite3
 import threading
 import uuid
 
+# This takes the place of the recipe of an invention that was removed. No real recipe looks like it.
+removedStart = "removed "
+
 
 class RecipeBook:
     def __init__(self, databasePath):
@@ -47,6 +50,7 @@ class RecipeBook:
             "changeNumber": row[3],
             "repairCount": row[4],
             "definition": json.loads(row[5]),
+            "isRemoved": row[0].startswith(removedStart),
         }
 
     def findByRecipe(self, recipeKey):
@@ -68,9 +72,11 @@ class RecipeBook:
         return [self.readRow(row) for row in rows]
 
     def listAll(self):
+        """Every invention that was not removed."""
         with self.lock:
             rows = self.connection.execute("SELECT * FROM inventions ORDER BY changeNumber").fetchall()
-        return [self.readRow(row) for row in rows]
+        inventions = [self.readRow(row) for row in rows]
+        return [invention for invention in inventions if not invention["isRemoved"]]
 
     def nextChangeNumber(self):
         highest = self.connection.execute("SELECT MAX(changeNumber) FROM inventions").fetchone()[0]
@@ -89,6 +95,15 @@ class RecipeBook:
             self.connection.execute(
                 "UPDATE inventions SET revision = revision + 1, changeNumber = ?, definition = ? WHERE inventionId = ?",
                 (self.nextChangeNumber(), json.dumps(definition), inventionId),
+            )
+            self.connection.commit()
+
+    def remove(self, inventionId):
+        """Games hear that it is gone, and its recipe can be used for a new invention."""
+        with self.lock:
+            self.connection.execute(
+                "UPDATE inventions SET recipeKey = ?, changeNumber = ? WHERE inventionId = ?",
+                (removedStart + inventionId, self.nextChangeNumber(), inventionId),
             )
             self.connection.commit()
 

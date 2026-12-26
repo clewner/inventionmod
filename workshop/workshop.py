@@ -21,11 +21,14 @@ def hideRecipe(invention):
     definition = dict(invention["definition"])
     # The inventor's notes often talk about the ingredients.
     definition.pop("designNotes", None)
+    # Games get the compiled code, so they do not need the source.
+    definition.pop("code", None)
     return {
         "id": invention["id"],
         "recipeFingerprint": makeRecipeFingerprint(invention["recipeKey"]),
         "revision": invention["revision"],
         "changeNumber": invention["changeNumber"],
+        "isRemoved": invention["isRemoved"],
         "definition": definition,
     }
 
@@ -123,7 +126,7 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
         with lock:
             isOldReport = body.get("revision") != invention["revision"]
             isBusy = inventionId in repairsInProgress
-            if isOldReport or isBusy or invention["repairCount"] >= highestRepairCount or not tryToSpend():
+            if invention["isRemoved"] or isOldReport or isBusy or invention["repairCount"] >= highestRepairCount or not tryToSpend():
                 return jsonify(status="ignored")
             repairsInProgress.add(inventionId)
             recipeBook.countRepair(inventionId)
@@ -136,6 +139,7 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
 
 
 def startWorkshop():
+    from codeLab import makeCodeLab
     from inventor import Inventor
     from recipeBook import RecipeBook
 
@@ -143,7 +147,7 @@ def startWorkshop():
     recipeBook = RecipeBook(os.environ.get("WORKSHOP_DATABASE", "inventions.db"))
     workshop = createWorkshop(
         recipeBook,
-        Inventor(),
+        Inventor(makeCodeLab()),
         inventionsPerDay=int(os.environ.get("INVENTIONS_PER_DAY", "200")),
         inventionsPerDayForOneAddress=int(os.environ.get("INVENTIONS_PER_DAY_FOR_ONE_ADDRESS", "30")),
     )

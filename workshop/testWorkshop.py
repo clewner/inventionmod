@@ -1,16 +1,18 @@
 import copy
+import json
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from artRenderer import drawOverlay, drawTexture, sheetAsBase64
 from bodyRenderer import drawBodies
-from demoInventions import bobberRod, lookoutScope, plankPaddle, sproutCrate
+from demoInventions import blastTotem, bobberRod, lookoutScope, loopStone, plankPaddle, sproutCrate
 from giveBodies import giveBodies
 from improveInvention import findByName, improveInvention
 from inventionFormat import findProblems
-from inventor import applyArtReview, applyNewBodies
+from inventor import Inventor, InventingFailed, applyArtReview, applyNewBodies, highestAttemptCount
 from recipe import isValidRecipe, makeRecipeFingerprint, makeRecipeKey
 from recipeBook import RecipeBook
 from workshop import createWorkshop
@@ -129,6 +131,23 @@ class WorkshopTest(unittest.TestCase):
         self.assertEqual(firstAnswer["bookId"], sameBook.bookId)
         sameBook.connection.close()
 
+    def testCodeStaysInTheWorkshop(self):
+        withCode = {**paddle, "code": "public class Code {}", "compiledCode": {"inventionmod/invented/Code": "AAAA"}}
+        self.inventor.invent = lambda recipe, inventedIngredients: copy.deepcopy(withCode)
+        definition = self.requestUntilDone(planksAndStick)["invention"]["definition"]
+        self.assertNotIn("code", definition)
+        self.assertIn("compiledCode", definition)
+
+    def testRemovedInvention(self):
+        invention = self.requestUntilDone(planksAndStick)["invention"]
+        self.recipeBook.remove(invention["id"])
+        changes = self.client.get("/inventions").get_json()["inventions"]
+        self.assertEqual([(invention["id"], True)], [(change["id"], change["isRemoved"]) for change in changes])
+        self.assertEqual([], self.recipeBook.listAll())
+
+        again = self.requestUntilDone(planksAndStick)["invention"]
+        self.assertNotEqual(invention["id"], again["id"])
+
     def testDailyLimit(self):
         for number in range(4):
             self.assertEqual("ready", self.requestUntilDone([[f"minecraft:item{number}"]])["status"])
@@ -153,12 +172,60 @@ class RecipeTest(unittest.TestCase):
         self.assertTrue(isValidRecipe(planksAndStick))
 
 
+class FakeCodeLab:
+    def searchCode(self, pattern, folder):
+        return f"found {pattern}"
+
+    def compile(self, code):
+        if "wrong" in code:
+            return ["This is wrong."], {}
+        return [], {"inventionmod/invented/Code": "AAAA"}
+
+
+class CodeInventorTest(unittest.TestCase):
+    def setUp(self):
+        self.questions = []
+        self.answers = []
+        # No connection to Claude is needed here, because the answers are already known.
+        self.inventor = Inventor.__new__(Inventor)
+        self.inventor.codeLab = FakeCodeLab()
+        self.inventor.sendMessages = self.answerQuestion
+
+    def answerQuestion(self, messages, schema):
+        self.questions.append(copy.deepcopy(messages[-1]))
+        return self.answers.pop(0)
+
+    def makeTextAnswer(self, answer):
+        block = SimpleNamespace(type="text", text=json.dumps(answer))
+        return SimpleNamespace(stop_reason="end_turn", content=[block])
+
+    def makeToolAnswer(self, name, details):
+        block = SimpleNamespace(type="tool_use", id="tool1", name=name, input=details)
+        return SimpleNamespace(stop_reason="tool_use", content=[block])
+
+    def testLookupsAndCompiling(self):
+        self.answers = [
+            self.makeToolAnswer("searchCode", {"pattern": "onHitBlock", "folder": ""}),
+            self.makeTextAnswer({**paddle, "code": "something wrong"}),
+            self.makeTextAnswer({**paddle, "code": "something right"}),
+        ]
+        invention = self.inventor.askUntilUsable([{"role": "user", "content": "Invent this."}])
+        self.assertEqual("found onHitBlock", self.questions[1]["content"][0]["content"])
+        self.assertIn("This is wrong.", self.questions[2]["content"])
+        self.assertEqual({"inventionmod/invented/Code": "AAAA"}, invention["compiledCode"])
+
+    def testCodeThatNeverWorksIsNotUsed(self):
+        self.answers = [self.makeTextAnswer({**paddle, "code": "wrong"}) for attempt in range(highestAttemptCount)]
+        with self.assertRaises(InventingFailed):
+            self.inventor.askUntilUsable([{"role": "user", "content": "Invent this."}])
+
+
 class FormatTest(unittest.TestCase):
     def testUsableInvention(self):
         self.assertEqual([], findProblems(paddle))
 
     def testDemoInventionsAreUsable(self):
-        for invention in [plankPaddle, bobberRod, sproutCrate]:
+        for invention in [plankPaddle, bobberRod, sproutCrate, blastTotem, loopStone]:
             self.assertEqual([], findProblems(invention))
 
     def testProblemsAreFound(self):

@@ -46,7 +46,9 @@ public class InventionView {
 		if (isOwned) {
 			copy.definition.overlays = invention.definition.overlays;
 		}
-		for (String functionName : invention.scriptFunctions) {
+		Set<String> functionNames = new HashSet<>(invention.scriptFunctions);
+		functionNames.addAll(invention.codeFunctions);
+		for (String functionName : functionNames) {
 			boolean isItemClick = isOwned && CLICK_FUNCTIONS.contains(functionName);
 			boolean isBlockClick = invention.definition.block != null && functionName.equals(BLOCK_CLICK_FUNCTION);
 			if (isItemClick || isBlockClick) {

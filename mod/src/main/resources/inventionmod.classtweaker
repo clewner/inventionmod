@@ -2,3 +2,6 @@ classTweaker v2 official
 
 # The window and the server read what is in its grid.
 accessible	field	net/minecraft/world/inventory/AbstractCraftingMenu	craftSlots	Lnet/minecraft/world/inventory/CraftingContainer;
+
+# Creatures without equipment are not complete yet.
+accessible	field	net/minecraft/world/entity/LivingEntity	equipment	Lnet/minecraft/world/entity/EntityEquipment;

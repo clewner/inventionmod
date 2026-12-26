@@ -1,12 +1,17 @@
 package inventionmod.invention;
 
+import java.util.Base64;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
+
+import inventionmod.code.CodeChecker;
 
 /** One invention, exactly as the workshop sends it. */
 public class Invention {
@@ -19,10 +24,14 @@ public class Invention {
 	public String id = "";
 	public int revision;
 	public long changeNumber;
+	/** The workshop's owner removed it for everyone. */
+	public boolean isRemoved;
 	public Definition definition = new Definition();
 
 	/** Which functions the script has. Players' games get this instead of the script itself. */
 	public Set<String> scriptFunctions = new HashSet<>();
+	/** Which events the invention's own code reacts to. Players' games get these as if they were in the script. */
+	public Set<String> codeFunctions = new HashSet<>();
 
 	/** Replaces a readable recipe with its fingerprint. */
 	public void hideRecipe() {
@@ -54,6 +63,8 @@ public class Invention {
 		/** Pictures for the whole screen, such as the view through a scope. */
 		public List<Overlay> overlays = List.of();
 		public String script = "";
+		/** The invention's own code, already compiled by the workshop: class files as text, by class name. */
+		public Map<String, String> compiledCode = Map.of();
 	}
 
 	public static class Food {
@@ -140,8 +151,19 @@ public class Invention {
 		public String texture = "";
 	}
 
-	/** Finds the names of the script's functions. */
-	public void readScriptFunctions() {
+	public boolean hasCode() {
+		return !definition.compiledCode.isEmpty();
+	}
+
+	public Map<String, byte[]> readClassFiles() {
+		Map<String, byte[]> classFiles = new HashMap<>();
+		definition.compiledCode.forEach((name, text) -> classFiles.put(name, Base64.getDecoder().decode(text)));
+		return classFiles;
+	}
+
+	/** Finds the names of the functions in the script and the code. */
+	public void readFunctions() {
+		codeFunctions = hasCode() ? new CodeChecker(readClassFiles()).eventFunctions() : new HashSet<>();
 		scriptFunctions = new HashSet<>();
 		Matcher matcher = FUNCTION_PATTERN.matcher(definition.script);
 		while (matcher.find()) {
@@ -150,7 +172,7 @@ public class Invention {
 	}
 
 	public boolean hasFunction(String name) {
-		return scriptFunctions.contains(name);
+		return scriptFunctions.contains(name) || codeFunctions.contains(name);
 	}
 
 	public @Nullable EntityDefinition findEntity(String entityId) {

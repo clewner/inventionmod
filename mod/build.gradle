@@ -41,6 +41,10 @@ dependencies {
 	implementation "org.mozilla:rhino:${project.rhino_version}"
 	include "org.mozilla:rhino:${project.rhino_version}"
 
+	// Lets the mod change Minecraft's methods while the game runs.
+	implementation "net.bytebuddy:byte-buddy-agent:${project.byte_buddy_version}"
+	include "net.bytebuddy:byte-buddy-agent:${project.byte_buddy_version}"
+
 	testImplementation "org.junit.jupiter:junit-jupiter:5.13.1"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 }

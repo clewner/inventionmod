@@ -23,8 +23,9 @@ You need Python 3.10 or newer.
     python3 -m venv .venv
     .venv/bin/pip install -r requirements.txt
 
-To try the mod without AI and without cost, start the demo. It only knows four inventions: recipes with string make a
-fishing rod, with dirt a crate, with glass a scope, and everything else makes a paddle. Rotten flesh always fails.
+To try the mod without AI and without cost, start the demo. It only knows six inventions: recipes with string make a
+fishing rod, with dirt a crate, with glass a scope, with a clock a totem that runs its own code, with gravel a stone
+whose code never ends, and everything else makes a paddle. Rotten flesh always fails.
 
     .venv/bin/python demoWorkshop.py
 
@@ -33,6 +34,10 @@ For real inventions, start the real workshop instead. Every invention costs mone
     ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
     .venv/bin/python workshop.py
 
+The first start takes a minute or two. The workshop downloads Minecraft's server from Mojang (about 250 MB on disk, in
+`workshop/minecraftCode`) so that the AI can read how the game works. It needs the Java that comes with Minecraft
+26.4.1, so start the game once before. If that does not work, the workshop says so, and inventions only use scripts.
+
 Creatures get 3D bodies, with legs that walk and heads that look around. Inventions from before 3D bodies existed
 keep their flat pictures. To give those a body too, stop the workshop, run this in the same folder, and start it again:
 
@@ -40,6 +45,49 @@ keep their flat pictures. To give those a body too, stop the workshop, run this 
 
 It asks Claude once or more for each older invention that has things moving in the world, so it costs money. It tells
 you how many there are, and waits for your yes, before it starts.
+
+## Inventions with their own code
+
+Most inventions are a short script. When that is not enough, the AI writes real Java code for the server, which can
+change anything the server decides: how arrows, creatures, damage, blocks, weather or time behave. For this, the AI
+searches Minecraft's own code and compiles its code before the invention is finished. Such an invention takes longer and
+costs more, because every lookup is another question to Claude.
+
+The code only runs in the game that runs the world. Other players' games never get it. What happens inside a player's
+own game, such as new keys and menus, is not something this code can change.
+
+These things protect you:
+
+- The code is refused if it mentions files, the internet, other programs, threads or the inside of Java.
+- Before an invention runs code in a world for the first time, the world is saved in Minecraft's `backups` folder. At
+  most one backup is made in 30 minutes, and the last 3 are kept (`backupCount` in `config/inventionmod.json`).
+- Code that does not end is stopped after 2 seconds, and code that keeps failing is switched off.
+- If the game crashed, the code of all inventions stays off in that world until you switch it on again.
+- Only a workshop on the same computer may send code. For a workshop somewhere else, put its address in
+  `trustedWorkshopAddress` too, and only do that if you trust whoever runs it.
+
+**This is not a real sandbox.** In singleplayer and in worlds that you open to friends, the code runs inside your own
+game, on your computer. The rules stop accidents and simple tricks, but a clever trick around them could reach your files.
+If you want real protection, run a separate Minecraft server under its own user account or on another computer.
+
+Whoever opened the world, and the operators of a server, can use these commands, also without cheats:
+
+| Command | What it does |
+|---|---|
+| `/inventions list` | Shows all inventions, and which ones run code |
+| `/inventions backup` | Saves the world now |
+| `/inventions remove <name>` | Takes an invention out of your worlds. Its items stop working |
+| `/inventions restore <name>` | Brings it back |
+| `/inventions code off` | Stops the code of all inventions |
+| `/inventions code off <name>` | Stops the code of one invention |
+| `/inventions code on` | Starts it again. A name works here too |
+
+To put a backup back, close the world, unpack the file, and move the folder inside it to Minecraft's `saves` folder.
+
+To remove an invention for everyone who uses the workshop, so that its recipe can become something new, stop the
+workshop and run this in the same folder. It cannot be undone:
+
+    .venv/bin/python removeInvention.py "Copper Scope"
 
 ## Effects on the screen
 
@@ -88,6 +136,7 @@ These environment variables change the workshop:
 | `WORKSHOP_DATABASE` | File with all inventions. Keep a backup of it. | `inventions.db` |
 | `WORKSHOP_HOST` | Use `0.0.0.0` to let other computers in | `127.0.0.1` |
 | `PORT` | | `8787` |
+| `WORKSHOP_CODE_FOLDER` | Where Minecraft's code is kept for the AI. It can be deleted, and comes back | `minecraftCode` |
 | `INVENTIONS_PER_DAY` | Most inventions and repairs a day, for everyone together | `200` |
 | `INVENTIONS_PER_DAY_FOR_ONE_ADDRESS` | The same, for one internet address | `30` |
 

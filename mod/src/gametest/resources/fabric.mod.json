@@ -6,6 +6,6 @@
 	"environment": "*",
 	"entrypoints": {
 		"fabric-gametest": ["inventionmod.test.SharingTest"],
-		"fabric-client-gametest": ["inventionmod.test.ScreenEffectsTest", "inventionmod.test.InventingTest"]
+		"fabric-client-gametest": ["inventionmod.test.CodeTest", "inventionmod.test.ScreenEffectsTest", "inventionmod.test.InventingTest"]
 	}
 }

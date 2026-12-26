@@ -1,5 +1,6 @@
 """A workshop without AI, for trying the mod. String makes a rod, dirt makes a crate,
-glass makes a scope, anything else a paddle.
+glass makes a scope, anything else a paddle. A clock makes a totem and gravel a stone that run their own code, if this
+computer can compile it.
 
 Rotten flesh never works, to show what happens then."""
 
@@ -8,17 +9,28 @@ import tempfile
 import time
 from pathlib import Path
 
+from codeLab import makeCodeLab
 from demoInventions import pickInvention
 from recipeBook import RecipeBook
 from workshop import createWorkshop
 
 
 class DemoInventor:
+    def __init__(self, codeLab):
+        self.codeLab = codeLab
+
     def invent(self, recipe, inventedIngredients):
         time.sleep(2)
         if any("minecraft:rotten_flesh" in row for row in recipe):
             raise RuntimeError("Nobody wants this.")
-        return copy.deepcopy(pickInvention(recipe))
+        invention = copy.deepcopy(pickInvention(recipe))
+        if invention["code"]:
+            if self.codeLab is None:
+                raise RuntimeError("This computer cannot compile code.")
+            problems, invention["compiledCode"] = self.codeLab.compile(invention["code"])
+            if problems:
+                raise RuntimeError("\n".join(problems))
+        return invention
 
     def repair(self, invention, errorText):
         print("The game reported a problem:", errorText, flush=True)
@@ -28,4 +40,4 @@ class DemoInventor:
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         recipeBook = RecipeBook(str(Path(folder) / "demo.db"))
-        createWorkshop(recipeBook, DemoInventor()).run(host="127.0.0.1", port=8787, threaded=True)
+        createWorkshop(recipeBook, DemoInventor(makeCodeLab())).run(host="127.0.0.1", port=8787, threaded=True)

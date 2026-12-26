@@ -27,6 +27,7 @@ plainInvention = {
     "entities": [],
     "overlays": [],
     "script": "",
+    "code": "",
 }
 
 woodPalette = [
@@ -326,12 +327,37 @@ function onHitEntity(event) {
 }
 
 
+def readDemoCode(name):
+    return Path(__file__).with_name("demoCode").joinpath(name + ".java").read_text(encoding="utf-8")
+
+
+blastTotem = {
+    **plankPaddle,
+    "name": "Blast Totem",
+    "description": "Hold it: arrows explode, falls do not hurt, and hits count double.",
+    "script": "",
+    "code": readDemoCode("blastTotem"),
+}
+
+loopStone = {
+    **plankPaddle,
+    "name": "Loop Stone",
+    "description": "Right click it to see how the game deals with code that never ends.",
+    "script": "",
+    "code": readDemoCode("loopStone"),
+}
+
+
 def pickInvention(recipe):
     ingredients = [item for row in recipe for item in row]
     if "minecraft:string" in ingredients:
         return bobberRod
     if "minecraft:dirt" in ingredients:
         return sproutCrate
+    if "minecraft:clock" in ingredients:
+        return blastTotem
+    if "minecraft:gravel" in ingredients:
+        return loopStone
     if "minecraft:glass" in ingredients:
         return lookoutScope
     return plankPaddle

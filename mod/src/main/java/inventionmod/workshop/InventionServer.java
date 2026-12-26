@@ -3,6 +3,8 @@ package inventionmod.workshop;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -32,6 +34,8 @@ import org.jspecify.annotations.Nullable;
 
 import inventionmod.InventionMod;
 import inventionmod.behavior.ScriptRunner;
+import inventionmod.code.CodeRunner;
+import inventionmod.code.CodeSwitch;
 import inventionmod.invention.Invention;
 import inventionmod.invention.InventionLibrary;
 import inventionmod.invention.InventionView;
@@ -49,7 +53,7 @@ public class InventionServer {
 	private static final Gson GSON = new Gson();
 	private static final int TICKS_BETWEEN_UPDATES = 20 * 20;
 	private static final int SECONDS_BETWEEN_QUESTIONS = 3;
-	private static final int MOST_QUESTIONS = 200;
+	private static final int MOST_QUESTIONS = 600;
 	private static final int MOST_REQUESTS_FOR_ONE_PLAYER = 10;
 	private static final int MOST_SEEN_BY_ONE_PLAYER = 10_000;
 	private static final String SAVED_FILE_NAME = "inventionmod-inventions.json";
@@ -59,6 +63,9 @@ public class InventionServer {
 	private static String bookId = "";
 	private static long lastChangeNumber;
 	private static boolean isUpdating;
+	/** Inventions that the owner of this computer does not want. They are not used, but can be restored. */
+	private static final Map<String, Invention> REMOVED = new HashMap<>();
+	private static Set<String> removedIds = Set.of();
 	private static final Set<WaitingRequest> WAITING_REQUESTS = new HashSet<>();
 	/** What each player got to know since joining, by the ids of the player and the invention. */
 	private static final Map<UUID, Map<String, InventionView>> VIEWS = new HashMap<>();
@@ -80,7 +87,10 @@ public class InventionServer {
 	public static void register() {
 		PaidInvention.register();
 		ServerLifecycleEvents.SERVER_STARTING.register(InventionServer::start);
+		ServerLifecycleEvents.SERVER_STARTED.register(CodeRunner::startServer);
+		ServerLifecycleEvents.SERVER_STOPPING.register(server -> CodeRunner.stopServer());
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+			REMOVED.clear();
 			InventionLibrary.SERVER.clear();
 			ScriptRunner.clear();
 			WAITING_REQUESTS.clear();
@@ -91,7 +101,10 @@ public class InventionServer {
 				askForChanges(server);
 			}
 		});
-		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> continueWaiting(handler.player));
+		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+			continueWaiting(handler.player);
+			CodeSwitch.greet(handler.player);
+		});
 		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, isAlive) -> continueWaiting(newPlayer));
 		ServerPlayConnectionEvents.DISCONNECT.register(
 				(handler, server) -> VIEWS.remove(handler.player.getUUID()));
@@ -106,6 +119,8 @@ public class InventionServer {
 		String address = settings.workshopAddress;
 		cost = settings.readCost();
 		workshop = new WorkshopConnection(address);
+		removedIds = settings.removedInventions;
+		CodeRunner.listenForProblems((invention, problem) -> workshop.reportProblem(invention, problem));
 		ScriptRunner.listenForProblems((invention, problem) -> workshop.reportProblem(invention, problem));
 		bookId = "";
 		lastChangeNumber = 0;
@@ -126,6 +141,10 @@ public class InventionServer {
 	public static void showOwned(ServerPlayer player, String inventionId) {
 		if (viewOf(player, inventionId).noticeOwned()) {
 			sendView(player, inventionId);
+		}
+		Invention invention = InventionLibrary.SERVER.findById(inventionId);
+		if (invention != null) {
+			CodeRunner.noticeOwned(player.level().getServer(), invention);
 		}
 	}
 
@@ -151,12 +170,24 @@ public class InventionServer {
 	/** Adds an invention to this game, or replaces it with a newer revision. */
 	public static void learn(MinecraftServer server, Invention invention) {
 		Invention known = InventionLibrary.SERVER.findById(invention.id);
+		if (invention.isRemoved) {
+			REMOVED.remove(invention.id);
+			if (known != null) {
+				forget(server, known);
+			}
+			return;
+		}
 		if (known != null && known.revision >= invention.revision) {
 			return;
 		}
 		invention.hideRecipe();
-		invention.readScriptFunctions();
+		if (removedIds.contains(invention.id)) {
+			REMOVED.put(invention.id, invention);
+			return;
+		}
+		invention.readFunctions();
 		InventionLibrary.SERVER.add(invention);
+		CodeRunner.replace(invention);
 		ScreenEffects.stopAllOf(invention.id);
 		ScriptRunner.load(invention);
 
@@ -164,7 +195,43 @@ public class InventionServer {
 			if (VIEWS.getOrDefault(player.getUUID(), Map.of()).containsKey(invention.id)) {
 				sendView(player, invention.id);
 			}
-			// Someone may have this recipe in the grid already, so let the grid look again.
+		}
+		// Someone may have this recipe in the grid already.
+		letGridsLookAgain(server);
+	}
+
+	/** Takes an invention out of this game. Its items stay in the world, but no longer do or show anything. */
+	public static void remove(MinecraftServer server, Invention invention) {
+		ModSettings settings = ModSettings.load();
+		settings.removedInventions.add(invention.id);
+		settings.save();
+		removedIds = settings.removedInventions;
+		REMOVED.put(invention.id, invention);
+		forget(server, invention);
+	}
+
+	private static void forget(MinecraftServer server, Invention invention) {
+		CodeRunner.forget(invention);
+		ScreenEffects.stopAllOf(invention.id);
+		InventionLibrary.SERVER.remove(invention);
+		letGridsLookAgain(server);
+	}
+
+	public static void restore(MinecraftServer server, Invention invention) {
+		ModSettings settings = ModSettings.load();
+		settings.removedInventions.remove(invention.id);
+		settings.save();
+		removedIds = settings.removedInventions;
+		REMOVED.remove(invention.id);
+		learn(server, invention);
+	}
+
+	public static Collection<Invention> listRemoved() {
+		return REMOVED.values();
+	}
+
+	private static void letGridsLookAgain(MinecraftServer server) {
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			if (player.containerMenu instanceof AbstractCraftingMenu menu) {
 				menu.slotsChanged(menu.craftSlots);
 			}
@@ -200,7 +267,9 @@ public class InventionServer {
 
 	/** The workshop has a different recipe book than last time, so the old inventions no longer count. */
 	private static void startNewBook(MinecraftServer server, String newBookId) {
+		InventionLibrary.SERVER.all().forEach(CodeRunner::forget);
 		InventionLibrary.SERVER.clear();
+		REMOVED.clear();
 		ScriptRunner.clear();
 		bookId = newBookId;
 		lastChangeNumber = 0;
@@ -287,6 +356,10 @@ public class InventionServer {
 				failAndPayBack(server, waiting, paidInvention, Component.translatable("inventionmod.failed.workshop"));
 			} else if (answer.status.equals("ready") && answer.invention != null) {
 				learn(server, answer.invention);
+				if (removedIds.contains(answer.invention.id)) {
+					failAndPayBack(server, waiting, paidInvention, Component.translatable("inventionmod.failed.removed"));
+					return;
+				}
 				boolean existedAlready = isNewRequest && questionNumber == 1;
 				succeed(server, waiting, paidInvention, answer.invention.definition, existedAlready);
 			} else if (answer.status.equals("inventing") && questionNumber < MOST_QUESTIONS) {
@@ -355,8 +428,12 @@ public class InventionServer {
 			for (Invention invention : saved.inventions) {
 				hasReadableRecipes |= !invention.recipeKey.isEmpty();
 				invention.hideRecipe();
-				invention.readScriptFunctions();
-				InventionLibrary.SERVER.add(invention);
+				if (removedIds.contains(invention.id)) {
+					REMOVED.put(invention.id, invention);
+				} else {
+					invention.readFunctions();
+					InventionLibrary.SERVER.add(invention);
+				}
 				lastChangeNumber = Math.max(lastChangeNumber, invention.changeNumber);
 			}
 			if (hasReadableRecipes) {
@@ -371,7 +448,8 @@ public class InventionServer {
 		SavedInventions saved = new SavedInventions();
 		saved.workshopAddress = ModSettings.load().workshopAddress;
 		saved.bookId = bookId;
-		saved.inventions = List.copyOf(InventionLibrary.SERVER.all());
+		saved.inventions = new ArrayList<>(InventionLibrary.SERVER.all());
+		saved.inventions.addAll(REMOVED.values());
 		try {
 			Files.writeString(savedFile(), GSON.toJson(saved));
 		} catch (IOException problem) {
