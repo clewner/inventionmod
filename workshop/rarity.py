@@ -4,17 +4,15 @@ The scores of raw things are in balance.py."""
 
 import fnmatch
 import json
-import math
 from pathlib import Path
 
-from balance import pointsForNineTimes, rawScores
+from balance import closeItemDivisor, closeItemPercent, middleItemDivisor, middleItemPercent, rawScores
 
 itemsFile = Path(__file__).with_name("minecraftItems.json")
 minecraftPrefix = "minecraft:"
-
-
-# Smaller steps than this are only rounding.
-smallestChange = 0.01
+# Another way to make something only counts if it is at least 10% easier. Blocks and slabs can be turned into each other
+# forever, and without this they would get a little easier each time.
+easierWayShare = 0.9
 
 
 def findRawScore(shortName):
@@ -32,14 +30,25 @@ def findRawScore(shortName):
     return bestScore
 
 
-def combineScores(ingredientScores, madeCount=1):
-    """How rare one thing is, if this many are made from these ingredients.
+def combineScores(ingredientScores):
+    """How rare a recipe is: as rare as its rarest item, plus a little for others that are nearly as rare."""
+    scores = sorted(ingredientScores)
+    rarestScore = scores.pop()
+    total = rarestScore
+    for score in scores:
+        if score > rarestScore * closeItemPercent / 100:
+            total += rarestScore / closeItemDivisor
+        elif score >= rarestScore * middleItemPercent / 100:
+            total += rarestScore / middleItemDivisor
+    return total
 
-    Every score stands for an amount of work, and nine times the work is a few points more. Adding up the work instead of
-    the points means that a long row of crafting steps never makes something rarer than what went into it. There is no
-    highest score."""
-    work = sum(9 ** (score / pointsForNineTimes) for score in ingredientScores)
-    return max(0, pointsForNineTimes * math.log(work / madeCount, 9))
+
+def scoreOneOf(recipeScore, madeCount):
+    """How rare one thing is, if the recipe makes several.
+
+    Making more counts against it just as much as putting in more counts for it. So turning 8 rare things into 8 others,
+    again and again, never makes them rarer."""
+    return recipeScore / (1 + (madeCount - 1) / closeItemDivisor)
 
 
 class MinecraftItems:
@@ -72,7 +81,7 @@ class MinecraftItems:
         for recipe in self.items[item]["recipes"]:
             ingredientScores = [self.scoreCheapest(ingredient, scores) for ingredient in recipe["ingredients"]]
             if None not in ingredientScores:
-                possibleScores.append(combineScores(ingredientScores, recipe["count"]))
+                possibleScores.append(scoreOneOf(combineScores(ingredientScores), recipe["count"]))
         return min(100, *possibleScores) if possibleScores else None
 
     def makeScores(self):
@@ -92,7 +101,7 @@ class MinecraftItems:
                     continue
                 score = self.scoreCrafted(item, scores)
                 isNew = item not in scores
-                if score is not None and (isNew or score < scores[item] - smallestChange):
+                if score is not None and (isNew or score < scores[item] * easierWayShare):
                     scores[item] = score
                     hasChanged = True
         return scores

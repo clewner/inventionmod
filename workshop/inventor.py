@@ -419,9 +419,9 @@ class Inventor:
                 f"{describeRecipe(recipe, ingredients)}\n\n{describeRolls(rolls)}\n\n"
                 f"This is the idea that was picked for it:\n\n{idea['name']}: {idea['whatItDoes']}\n\n"
                 "Build this idea, and fill in what it leaves open.\n\n"
-                f"This recipe has rarity {rolls['rarity']}. That decides how big its numbers are, and nothing "
+                f"This recipe has rarity {round(rolls['rarity'])}. That decides how big its numbers are, and nothing "
                 "else. These are Minecraft's own items whose rarity is closest, for each kind of thing:\n\n"
-                f"{describeSimilarItems(self.minecraftItems, rolls['rarity'])}{rareInventionsText}"
+                f"{describeSimilarItems(self.minecraftItems, round(rolls['rarity']))}{rareInventionsText}"
             ),
         }]
         invention = self.askUntilUsable(messages)

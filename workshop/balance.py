@@ -19,9 +19,16 @@ impactLevels = {
     4: (10, "changes how you play the game"),
     5: (3, "changes how the server plays the game"),
 }
-# Nine of something are this many points rarer than one of it, and a ninth of it is this many points less rare. So a block
-# of iron is a little rarer than an ingot, and a nugget a little less. Common things add nearly nothing to a rare one.
-pointsForNineTimes = 5
+# A recipe is as rare as its rarest item, plus a little for each other item that is nearly as rare:
+# - A close item has more than 90% of the rarest score. It adds 1/75 of the rarest score.
+# - A middle item has 60% to 90% of the rarest score. It adds 1/150 of the rarest score.
+# - Anything lower adds nothing.
+closeItemPercent = 90
+closeItemDivisor = 75
+middleItemPercent = 60
+middleItemDivisor = 150
+# Each invention gets a lasting random change of its score, up to this many percent up or down.
+highestLuckPercent = 5
 
 # How hard it is to get one in normal survival, the easiest way, from 0 to 100. Only things that you mine, farm, find,
 # trade or get from a mob are listed here. The workshop works out whatever is made from other things.

@@ -57,7 +57,7 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
         try:
             items = listFilledSlots(recipe)
             rolls = rollNumbers()
-            rolls["rarity"] = round(ingredientBook.scoreItems(items))
+            rolls["rarity"] = round(ingredientBook.scoreItems(items) * rolls["luck"], 1)
             ingredients = ingredientBook.describe(items)
             rolls["ideas"], rolls["chosenIdea"] = inventor.findIdea(recipe, ingredients, rolls)
             rareInventions = ingredientBook.listRareInventions(rolls["rarity"])

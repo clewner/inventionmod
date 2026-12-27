@@ -1,6 +1,6 @@
 """Finds out what matters about the ingredients of a recipe: how rare they are, and how strong."""
 
-from rarity import combineScores
+from rarity import combineScores, scoreOneOf
 
 inventionPrefix = "inventionmod:invention/"
 # For an earlier invention that was removed, so that its recipe is not known any more.
@@ -65,7 +65,13 @@ class IngredientBook:
         """An invention is as rare as the recipe that made it, and less rare if the recipe makes many."""
         if invention["isRemoved"]:
             return scoreOfLostRecipe
-        return self.scoreItems(readRecipeKey(invention["recipeKey"]), invention["definition"]["craftedCount"])
+        rolls = self.recipeBook.findRolls(invention["id"])
+        if rolls is not None and "luck" in rolls:
+            recipeScore = rolls["rarity"]
+        else:
+            # Inventions from before there was luck never got a lasting score, or one that was worked out differently.
+            recipeScore = self.scoreItems(readRecipeKey(invention["recipeKey"]))
+        return scoreOneOf(recipeScore, invention["definition"]["craftedCount"])
 
     def guessScore(self, item):
         """Items from other mods are not in Minecraft's own list, so Claude guesses once, and that is kept."""
@@ -82,8 +88,8 @@ class IngredientBook:
         score = self.minecraftItems.findScore(item)
         return self.guessScore(item) if score is None else score
 
-    def scoreItems(self, items, madeCount=1):
-        return combineScores([self.scoreItem(item) for item in items], madeCount)
+    def scoreItems(self, items):
+        return combineScores([self.scoreItem(item) for item in items])
 
     def listRareInventions(self, score):
         """The earlier inventions that are about as rare, if the score is higher than anything in Minecraft."""
@@ -95,8 +101,8 @@ class IngredientBook:
             rolls = self.recipeBook.findRolls(invention["id"])
             if invention["isRemoved"] or rolls is None or rolls["impact"] == "material":
                 continue
-            # The first inventions with dice have no rarity.
-            rarity = rolls.get("rarity", 0)
+            # The numbers of inventions from before there was luck were chosen with other scores.
+            rarity = rolls["rarity"] if "luck" in rolls else 0
             if rarity <= highestMinecraftScore:
                 continue
             definition = invention["definition"]

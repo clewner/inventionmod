@@ -27,7 +27,7 @@ from inventionFormat import findProblems
 from ingredients import listFilledSlots, readRecipeKey
 from inventor import Inventor, InventingFailed, applyArtReview, applyNewBodies, hideNumbers, highestAttemptCount
 from listInventions import describeInvention
-from rarity import MinecraftItems, combineScores
+from rarity import MinecraftItems, combineScores, scoreOneOf
 from recipe import isValidRecipe, makeRecipeFingerprint, makeRecipeKey
 from recipeBook import RecipeBook
 from strength import describeSimilarItems
@@ -146,35 +146,39 @@ class WorkshopTest(unittest.TestCase):
     def testDiceAreKeptInTheWorkshop(self):
         invention = self.requestUntilDone([["minecraft:diamond", "minecraft:dirt"]])["invention"]
         rolls = self.recipeBook.findRolls(invention["id"])
-        self.assertEqual(50, rolls["rarity"])
+        self.assertAlmostEqual(50 * rolls["luck"], rolls["rarity"], 1)
+        self.assertTrue(0.95 <= rolls["luck"] <= 1.05)
         self.assertIn("picked: Paddle", describeInvention(self.recipeBook.findById(invention["id"]), rolls))
         self.assertNotIn("weirdness", str(self.client.get("/inventions?after=0").get_json()))
 
-        # An invention is as rare as its recipe, also if it is from before there were dice.
+        # An invention keeps its score as an ingredient. One from before there was luck is as rare as its recipe.
         self.recipeBook.add("minecraft:diamond,minecraft:dirt,minecraft:dirt", "oldone", copy.deepcopy(paddle))
-        for inventionId in [invention["id"], "oldone"]:
+        for inventionId, rarity in [(invention["id"], rolls["rarity"]), ("oldone", 50)]:
             newer = self.requestUntilDone([[f"inventionmod:invention/{inventionId}", "minecraft:sand"]])["invention"]
-            self.assertEqual(50, self.recipeBook.findRolls(newer["id"])["rarity"])
+            newerRolls = self.recipeBook.findRolls(newer["id"])
+            self.assertAlmostEqual(rarity * newerRolls["luck"], newerRolls["rarity"], 1)
 
     def testInventionsCanBeRarerThanMinecraft(self):
         eggs = [["minecraft:dragon_egg"] * 3] * 3
-        makeRolls = lambda: {"weirdness": 2, "impact": 3}
+        makeRolls = lambda: {"weirdness": 2, "impact": 3, "luck": 1}
         with unittest.mock.patch("workshop.rollNumbers", makeRolls):
             first = self.requestUntilDone(eggs)["invention"]
-        self.assertEqual(105, self.recipeBook.findRolls(first["id"])["rarity"])
+        self.assertEqual(110.7, self.recipeBook.findRolls(first["id"])["rarity"])
         self.assertEqual([], self.inventor.rareInventions)
 
         # A stick more changes nothing, and the earlier invention shows which numbers fit.
         ingredient = f"inventionmod:invention/{first['id']}"
-        second = self.requestUntilDone([[ingredient, "minecraft:stick"]])["invention"]
-        self.assertEqual(105, self.recipeBook.findRolls(second["id"])["rarity"])
-        self.assertEqual([105], [facts["rarity"] for facts in self.inventor.rareInventions])
+        with unittest.mock.patch("workshop.rollNumbers", makeRolls):
+            second = self.requestUntilDone([[ingredient, "minecraft:stick"]])["invention"]
+        self.assertEqual(110.7, self.recipeBook.findRolls(second["id"])["rarity"])
+        self.assertEqual([110.7], [facts["rarity"] for facts in self.inventor.rareInventions])
 
     def testUnknownItemsAreGuessedOnce(self):
         first = self.requestUntilDone([["othermod:ruby", "minecraft:stick"]])["invention"]
         self.requestUntilDone([["othermod:ruby", "othermod:ruby"]])
         self.assertEqual(1, self.inventor.guessCount)
-        self.assertEqual(55, self.recipeBook.findRolls(first["id"])["rarity"])
+        rolls = self.recipeBook.findRolls(first["id"])
+        self.assertAlmostEqual(55 * rolls["luck"], rolls["rarity"], 1)
 
     def testRecipesStaySecret(self):
         answer = self.requestUntilDone(planksAndStick)
@@ -328,18 +332,26 @@ class RarityTest(unittest.TestCase):
 
     def testAmountsCountALittle(self):
         findScore = self.minecraftItems.findScore
-        self.assertAlmostEqual(findScore("minecraft:iron_ingot") + 5, findScore("minecraft:iron_block"))
-        self.assertAlmostEqual(findScore("minecraft:iron_ingot") - 5, findScore("minecraft:iron_nugget"))
+        self.assertAlmostEqual(20 + 8 * 20 / 75, findScore("minecraft:iron_block"))
+        self.assertLess(findScore("minecraft:iron_nugget"), findScore("minecraft:iron_ingot"))
         self.assertLess(findScore("minecraft:diamond_sword"), findScore("minecraft:diamond_chestplate"))
         self.assertLess(findScore("minecraft:diamond_chestplate"), findScore("minecraft:netherite_chestplate"))
         self.assertLess(findScore("#minecraft:planks"), 5)
         self.assertIsNone(findScore("othermod:ruby"))
-        # Dirt does not make a diamond rarer.
-        self.assertAlmostEqual(50, combineScores([50] + [1] * 8), 3)
+        # More than 90% of the rarest score adds 1/75 of it, 60% to 90% adds 1/150, and anything lower adds nothing.
+        self.assertAlmostEqual(75 + 1, combineScores([75, 68]))
+        self.assertAlmostEqual(75 + 0.5, combineScores([67.5, 75]))
+        self.assertAlmostEqual(75 + 0.5, combineScores([75, 45]))
+        self.assertEqual(75, combineScores([75] + [44] * 8))
         # Minecraft's own items stop at 100, but inventions do not.
         self.assertEqual(100, max(self.minecraftItems.scores.values()))
-        self.assertAlmostEqual(105, combineScores([100] * 9))
-        self.assertAlmostEqual(110, combineScores([105] * 9))
+        self.assertAlmostEqual(100 + 8 * 100 / 75, combineScores([100] * 9))
+
+    def testMakingSeveralIsNoFreeWayToClimb(self):
+        for count in range(2, 10):
+            self.assertAlmostEqual(95, scoreOneOf(combineScores([95] * count), count))
+            pieceScore = scoreOneOf(combineScores([95, 1]), count)
+            self.assertLessEqual(combineScores([pieceScore] * count), 95.001)
 
     def testSimilarItemsAreJustBelowAndAbove(self):
         text = describeSimilarItems(self.minecraftItems, 40)

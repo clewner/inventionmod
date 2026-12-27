@@ -2,7 +2,7 @@
 
 import random
 
-from balance import impactLevels, weirdnessLevels
+from balance import highestLuckPercent, impactLevels, weirdnessLevels
 
 
 def rollLevel(levels):
@@ -12,4 +12,10 @@ def rollLevel(levels):
 
 
 def rollNumbers():
-    return {"weirdness": rollLevel(weirdnessLevels), "impact": rollLevel(impactLevels)}
+    luckPercent = random.uniform(-highestLuckPercent, highestLuckPercent)
+    return {
+        "weirdness": rollLevel(weirdnessLevels),
+        "impact": rollLevel(impactLevels),
+        # The rarity of the recipe is multiplied by this.
+        "luck": 1 + luckPercent / 100,
+    }
