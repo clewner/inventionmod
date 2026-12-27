@@ -50,21 +50,31 @@ you how many there are, and waits for your yes, before it starts.
 
 ## How an invention is decided
 
-1. **Dice.** They set **weirdness**, how surprising the idea is, and **impact**, how much it matters. Some inventions are
+1. **Family.** The workshop looks for the most similar recipes, among the earlier inventions and Minecraft's own. If there
+   are any, Claude decides if a player would expect the new one to match one of them: the same thing in another material,
+   another piece of the same set, or an upgrade of an invention that is an ingredient. Then it keeps the weirdness, the
+   impact and the design of that one, and steps 2 and 3 are skipped. If nothing belongs together, it is a new idea, and
+   Claude is not told about the others.
+2. **Dice.** They set **weirdness**, how surprising the idea is, and **impact**, how much it matters. Some inventions are
    just a **material**, for making other things. Every recipe can get every roll, but
    rarer ones get a high impact a bit more often.
-2. **Ideas.** Claude thinks of five different ideas that fit. Another question checks how much each one matters, and
+3. **Ideas.** Claude thinks of five different ideas that fit. Another question checks how much each one matters, and
    ideas that go too far are replaced. One is picked at random.
-3. **Rarity.** The workshop scores the recipe by how hard its ingredients are to get. The rarest one sets the score,
+4. **Rarity.** The workshop scores the recipe by how hard its ingredients are to get. The rarest one sets the score,
    and others that are nearly as rare add a little. If the recipe makes several things, they share what was added. If
    two ingredients are about as rare, the score also changes by up to 5% at random, and stays that way. Minecraft's own
    items go from 0 to 100, and inventions can go higher. This only decides how big the numbers are, such as damage and
    armor.
-4. **Building.** Claude builds that idea. It gets the exact stats of the ingredients, and of Minecraft's own items that
+5. **Building.** Claude builds that idea. It gets the exact stats of the ingredients, and of Minecraft's own items that
    are a little less rare and a little rarer than the recipe, and places its numbers between those. Above 100, it goes
    on from there and looks at earlier inventions that are about as rare. There is no limit except those of the game itself.
 
-All of these numbers are in `workshop/balance.py`: the chances and the rarity scores. Change them as you
+In steps 1 and 5, Claude can search all inventions and all of Minecraft's items and recipes with SQL. That is a copy in
+memory that can only be read. If someone is inventing a very similar recipe at the same moment, the second one waits
+until the first is done, so that they can match. Choosing the weirdness or the impact in creative mode skips step 1.
+
+All of these numbers are in `workshop/balance.py`: the chances, the rarity scores, and how similar
+recipes have to be. Change them as you
 like and start the workshop again. Only raw things have a score there, because the workshop works out crafted things from
 their recipes. These two show what comes out of it:
 

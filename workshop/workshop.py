@@ -4,19 +4,23 @@ import datetime
 import logging
 import os
 import threading
+import time
 import uuid
 
 from flask import Flask, jsonify, request
 
 from choices import areValidChoices
-from ingredients import IngredientBook, listFilledSlots
+from ingredients import IngredientBook
+from library import Library
 from rarity import MinecraftItems, combineScores, countImportantItems
-from recipe import hasEnoughIngredients, isValidRecipe, makeRecipeFingerprint, makeRecipeKey
+from recipe import hasEnoughIngredients, isValidRecipe, listFilledSlots, makeRecipeFingerprint, makeRecipeKey
+from relatives import RelativeFinder
 from rolls import rollLuck, rollNumbers
 
 logger = logging.getLogger("workshop")
 highestRepairCount = 3
 changesPerPage = 100
+highestWaitingSeconds = 600
 
 
 def hideRecipe(invention):
@@ -42,9 +46,12 @@ def createWorkshop(
     application = Flask(__name__)
     application.config["MAX_CONTENT_LENGTH"] = 16 * 1024
 
-    ingredientBook = IngredientBook(recipeBook, MinecraftItems(), inventor)
+    minecraftItems = MinecraftItems()
+    ingredientBook = IngredientBook(recipeBook, minecraftItems, inventor)
+    relativeFinder = RelativeFinder(recipeBook, minecraftItems)
     lock = threading.Lock()
-    recipesInProgress = set()
+    # The recipe by its key, and an event that is set when it is done.
+    recipesInProgress = {}
     repairsInProgress = set()
     failedRecipes = {}
 
@@ -68,17 +75,54 @@ def createWorkshop(
                 rolls[name] = choices[name]
         return rolls
 
-    def inventInBackground(recipeKey, recipe, choices):
+    def waitForRelatives(recipe, earlierRecipes):
+        """Someone may be inventing a similar recipe at this moment. Then that one has to be ready first, or the two could
+        never match. It only waits for recipes that started earlier, so two of them never wait for each other."""
+        endTime = time.monotonic() + highestWaitingSeconds
+        for earlierRecipe, isDone in earlierRecipes:
+            if relativeFinder.isWorthWaitingFor(recipe, earlierRecipe):
+                isDone.wait(max(0, endTime - time.monotonic()))
+
+    def findRelative(recipe, ingredients, rolls, library):
+        """If the recipe belongs with something that exists already, that decides the idea, the weirdness and the impact."""
+        relatives = ingredientBook.describeRelatives(relativeFinder.findRelatives(recipe))
+        relation = inventor.findRelation(recipe, ingredients, relatives, library) if relatives else None
+        if relation is None:
+            return None
+        relative = ingredientBook.readRelative(relation["relatedItem"])
+        idea = {"name": relation["name"], "whatItDoes": relation["whatItDoes"]}
+        rolls["relation"] = relation["relation"]
+        rolls["relatedItem"] = relation["relatedItem"]
+        rolls["ideas"] = [idea]
+        rolls["chosenIdea"] = idea
+        if relative["rolls"] is not None:
+            rolls["weirdness"] = relative["rolls"]["weirdness"]
+            rolls["impact"] = relative["rolls"]["impact"]
+        else:
+            # Minecraft's own items have no numbers. Another material for one of them is the most obvious thing to make.
+            rolls["weirdness"] = 1
+            impact = inventor.judgeImpact(idea)
+            rolls["impact"] = impact if impact == "material" else int(impact)
+        return relative
+
+    def inventInBackground(recipeKey, recipe, choices, earlierRecipes):
+        library = None
         try:
+            waitForRelatives(recipe, earlierRecipes)
             items = listFilledSlots(recipe)
             scores = ingredientBook.listScores(items)
             rolls = rollForRecipe(scores, choices)
             # Nobody can get more rare things out of a recipe than they put in.
             rolls["highestCount"] = countImportantItems(scores)
             ingredients = ingredientBook.describe(items)
-            rolls["ideas"], rolls["chosenIdea"] = inventor.findIdea(recipe, ingredients, rolls)
+            library = Library(recipeBook, minecraftItems, ingredientBook)
+            # Someone who chose the weirdness or the impact wants to see that, and not a match.
+            isFree = "weirdness" not in choices and "impact" not in choices
+            relative = findRelative(recipe, ingredients, rolls, library) if isFree else None
+            if relative is None:
+                rolls["ideas"], rolls["chosenIdea"] = inventor.findIdea(recipe, ingredients, rolls)
             rareInventions = ingredientBook.listRareInventions(rolls["rarity"])
-            definition = inventor.build(recipe, ingredients, rolls, rareInventions)
+            definition = inventor.build(recipe, ingredients, rolls, rareInventions, relative, library)
             definition["craftedCount"] = min(definition["craftedCount"], rolls["highestCount"])
             itemScore = round(combineScores(scores, definition["craftedCount"]) * rolls["luck"], 1)
             rolls["itemRarity"] = choices.get("rarity", itemScore)
@@ -90,8 +134,10 @@ def createWorkshop(
             with lock:
                 failedRecipes[recipeKey] = "The inventor could not finish this one. Try again."
         finally:
+            if library is not None:
+                library.close()
             with lock:
-                recipesInProgress.discard(recipeKey)
+                recipesInProgress.pop(recipeKey)[1].set()
 
     def repairInBackground(invention, errorText):
         try:
@@ -131,9 +177,11 @@ def createWorkshop(
                 return jsonify(status="failed", message=failedRecipes.pop(recipeKey))
             if not tryToSpend():
                 return jsonify(status="failed", message="The workshop is out of ideas for today."), 429
-            recipesInProgress.add(recipeKey)
+            earlierRecipes = list(recipesInProgress.values())
+            recipesInProgress[recipeKey] = (recipe, threading.Event())
 
-        threading.Thread(target=inventInBackground, args=(recipeKey, recipe, choices), daemon=True).start()
+        details = (recipeKey, recipe, choices, earlierRecipes)
+        threading.Thread(target=inventInBackground, args=details, daemon=True).start()
         return jsonify(status="inventing")
 
     @application.post("/axes")

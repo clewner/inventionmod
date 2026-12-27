@@ -36,6 +36,14 @@ middleItemDivisor = 150
 highestLuckPercent = 5
 luckItemPercent = 75
 
+# Which recipes Claude gets to see to decide if a new invention belongs with something that exists already. The similarity
+# goes from 0 for nothing in common to 1 for the same recipe. If nothing is similar enough, the invention is a new idea.
+lowestSimilarity = 0.45
+closestInventionCount = 5
+closestMinecraftCount = 3
+# If someone is inventing a recipe at the moment that is at least this similar, the new one waits until that is done.
+similarityToWaitFor = 0.59
+
 # How hard it is to get one in normal survival, the easiest way, from 0 to 100. Only things that you mine, farm, find,
 # trade or get from a mob are listed here. The workshop works out whatever is made from other things.
 # A score here always wins, so you can also list something that has a recipe. A * stands for any letters, and a full

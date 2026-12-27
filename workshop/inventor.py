@@ -18,19 +18,24 @@ from inventionFormat import (
     impactsSchema,
     inventionSchema,
     newBodiesSchema,
+    relationSchema,
     scoreSchema,
 )
+from library import searchTool
 from rarity import MinecraftItems
 from strength import describeSimilarItems
 
 modelName = "claude-opus-5-6"
 highestAttemptCount = 3
 highestLookupCount = 60
+# For the short question whether an invention belongs with an earlier one.
+highestSearchCount = 8
 ideaCount = 5
 # Ideas that matter more than they should are replaced, until this many rounds are over.
 highestThinkingCount = 3
 guideText = Path(__file__).with_name("inventorGuide.md").read_text(encoding="utf-8")
 ideaGuideText = Path(__file__).with_name("ideaGuide.md").read_text(encoding="utf-8")
+relationGuideText = Path(__file__).with_name("relationGuide.md").read_text(encoding="utf-8")
 
 codeTools = [
     {
@@ -118,6 +123,28 @@ scoreJudgeText = (
 )
 
 
+secrecyText = (
+    "Other players' recipes are secret. The name, the description and every text that a player can see must not say that "
+    "the earlier item exists, or hint at what that one is made from. The names may share words, and the new name may "
+    "have the new item's own main material in it."
+)
+relationTexts = {
+    "sameInOtherMaterial": (
+        "It is the same thing made from another material. Keep what it does, how it works and the shape of its art. "
+        "Change the colors to those of the new material, and the name to match. If the idea says something else than what "
+        "the earlier item really does, the earlier item is right."
+    ),
+    "otherPieceOfSet": (
+        "It is another piece of the same set. Keep the theme, the colors and the style of the art and the name, but draw "
+        "the shape of this piece. Its ability is the same idea in a form that suits this piece."
+    ),
+    "upgrade": (
+        "It is a better version of it. A player should see at once that one grew out of the other. Keep what it does and "
+        "how it works, add the one improvement from the idea, and let the art show the new ingredients."
+    ),
+}
+
+
 class InventingFailed(Exception):
     pass
 
@@ -190,6 +217,25 @@ def describeRolls(rolls):
     )
 
 
+def describeRelative(relation, relative):
+    """Tells what the new item has to match. The relative is one of Minecraft's items if it has no definition."""
+    text = f"The new item belongs with something that exists already. {relationTexts[relation]}"
+    if relative["definition"] is None:
+        text += (
+            f"\n\nIt belongs with Minecraft's own {relative['item']}, which has these stats: "
+            f"{json.dumps(relative['stats'])}. Draw it in the style and shape of Minecraft's own one."
+        )
+    else:
+        text += (
+            "\n\nThis is the whole earlier item. Start from its script or code and its art, and only change what has to "
+            f"be different:\n\n<earlierItem>\n{json.dumps(hideCompiledCode(relative['definition']))}\n</earlierItem>"
+        )
+    return (
+        f"{text}\n\nThe numbers follow the rarity of the new recipe, not the numbers of the other "
+        f"item. A rarer recipe should clearly give better ones, and a more common recipe weaker ones. {secrecyText}"
+    )
+
+
 def hideCompiledCode(invention):
     """Claude reads and writes the source. The compiled files would only be in the way."""
     return {name: value for name, value in invention.items() if name != "compiledCode"}
@@ -207,8 +253,10 @@ class Inventor:
             return guideText + "\n# No code\n\n" + noCodeText + "\n"
         return guideText
 
-    def useTool(self, name, details):
+    def useTool(self, name, details, library):
         try:
+            if name == "searchLibrary":
+                return library.search(details["query"])
             if name == "searchCode":
                 return self.codeLab.searchCode(details["pattern"], details["folder"])
             if name == "readCode":
@@ -220,32 +268,37 @@ class Inventor:
         except (CodeLabProblem, KeyError, TypeError, ValueError) as problem:
             return f"The tool failed: {problem}"
 
-    def answerTools(self, response, lookupCount):
+    def answerTools(self, response, lookupCount, highestCount, library):
         results = []
         for block in response.content:
             if block.type != "tool_use":
                 continue
             lookupCount += 1
-            if lookupCount > highestLookupCount:
-                text = "You have used all lookups. Answer now with what you know, and keep the code simple or leave it out."
+            if lookupCount > highestCount:
+                text = "You have used all lookups. Answer now with what you know."
             else:
-                text = self.useTool(block.name, block.input)
+                text = self.useTool(block.name, block.input, library)
             results.append({"type": "tool_result", "tool_use_id": block.id, "content": text})
         return results, lookupCount
 
-    def askClaude(self, messages, schema):
+    def askClaude(self, messages, schema, library=None):
         """Asks one question. Claude may look things up and compile code as often as it needs before it answers."""
+        tools = list(codeTools) if self.codeLab is not None else []
+        if library is not None:
+            tools.append(searchTool)
+        return self.askWithTools(messages, schema, self.guideText, tools, highestLookupCount, library)
+
+    def askWithTools(self, messages, schema, systemText, tools, highestCount, library):
         lookupCount = 0
         while True:
-            tools = codeTools if self.codeLab is not None else []
-            response = self.sendMessages(messages, schema, self.guideText, tools)
+            response = self.sendMessages(messages, schema, systemText, tools)
             # Claude's whole answer stays in the conversation, exactly as it arrived.
             messages.append({"role": "assistant", "content": response.content})
             if response.stop_reason == "end_turn":
                 return self.readAnswer(response)
-            if response.stop_reason != "tool_use" or lookupCount > highestLookupCount + 10:
+            if response.stop_reason != "tool_use" or lookupCount > highestCount + 10:
                 raise InventingFailed(f"Claude stopped early: {response.stop_reason}")
-            results, lookupCount = self.answerTools(response, lookupCount)
+            results, lookupCount = self.answerTools(response, lookupCount, highestCount, library)
             messages.append({"role": "user", "content": results})
 
     def readAnswer(self, response):
@@ -290,9 +343,9 @@ class Inventor:
             invention["compiledCode"] = compiledCode
         return problems
 
-    def askUntilUsable(self, messages):
+    def askUntilUsable(self, messages, library=None):
         for attempt in range(highestAttemptCount):
-            invention = self.askClaude(messages, inventionSchema)
+            invention = self.askClaude(messages, inventionSchema, library)
             problems = findProblems(invention) + self.compileCode(invention)
             if not problems:
                 return invention
@@ -309,7 +362,7 @@ class Inventor:
             "source": {"type": "base64", "media_type": "image/png", "data": pictureData},
         }
 
-    def improveArt(self, messages, invention):
+    def improveArt(self, messages, invention, library=None):
         content = [
             self.makePictureBlock(sheetAsBase64(invention["textures"])),
             {"type": "text", "text": artReviewText},
@@ -322,7 +375,7 @@ class Inventor:
             content.append({"type": "text", "text": overlayReviewText})
         messages.append({"role": "user", "content": content})
 
-        review = self.askClaude(messages, artReviewSchema)
+        review = self.askClaude(messages, artReviewSchema, library)
         if review["looksGood"]:
             return invention
         improved = applyArtReview(invention, review)
@@ -361,6 +414,25 @@ class Inventor:
         if len(impacts) != len(ideas):
             raise InventingFailed("Not every idea was judged.")
         return impacts
+
+    def findRelation(self, recipe, ingredients, relatives, library):
+        """Decides if the new item belongs with something that exists already. Returns None if it does not."""
+        messages = [{
+            "role": "user",
+            "content": (
+                f"{describeRecipe(recipe, hideNumbers(ingredients))}\n\n"
+                f"These existing recipes are the most similar ones:\n\n{json.dumps(relatives, indent=2)}\n\n"
+                "Does the new recipe belong with one of them?"
+            ),
+        }]
+        answer = self.askWithTools(messages, relationSchema, relationGuideText, [searchTool], highestSearchCount, library)
+        hasIdea = answer["name"] != "" and answer["whatItDoes"] != ""
+        if answer["relation"] == "notRelated" or not hasIdea or not library.hasItem(answer["relatedItem"]):
+            return None
+        return answer
+
+    def judgeImpact(self, idea):
+        return self.judgeImpacts([idea])[0]
 
     def findIdea(self, recipe, ingredients, rolls):
         """Thinks of several ideas, and picks one of them at random. Returns all of them, and the one it picked."""
@@ -404,9 +476,12 @@ class Inventor:
         score = self.askShortQuestion(messages, scoreSchema, scoreJudgeText)["score"]
         return max(0, min(100, score))
 
-    def build(self, recipe, ingredients, rolls, rareInventions):
-        """Makes the idea that was picked into something the game can load."""
+    def build(self, recipe, ingredients, rolls, rareInventions, relative=None, library=None):
+        """Makes the idea that was picked into something the game can load. The relative is what it has to match."""
         idea = rolls["chosenIdea"]
+        relativeText = ""
+        if relative is not None:
+            relativeText = f"\n\n{describeRelative(rolls['relation'], relative)}"
         rareInventionsText = ""
         if rareInventions:
             rareInventionsText = (
@@ -418,18 +493,18 @@ class Inventor:
             "content": (
                 f"{describeRecipe(recipe, ingredients)}\n\n{describeRolls(rolls)}\n\n"
                 f"This is the idea that was picked for it:\n\n{idea['name']}: {idea['whatItDoes']}\n\n"
-                "Build this idea, and fill in what it leaves open.\n\n"
+                f"Build this idea, and fill in what it leaves open.{relativeText}\n\n"
                 f"One craft can give at most {rolls['highestCount']} of it, so `craftedCount` cannot be higher.\n\n"
                 f"This recipe has rarity {round(rolls['rarity'])}. That decides how big its numbers are, and nothing "
                 "else. These are Minecraft's own items whose rarity is closest, for each kind of thing:\n\n"
                 f"{describeSimilarItems(self.minecraftItems, round(rolls['rarity']))}{rareInventionsText}"
             ),
         }]
-        invention = self.askUntilUsable(messages)
+        invention = self.askUntilUsable(messages, library)
 
         # The invention is already usable here, so trouble with the art review must not lose it.
         try:
-            return self.improveArt(messages, invention)
+            return self.improveArt(messages, invention, library)
         except (InventingFailed, anthropic.APIError, ValueError):
             return invention
 

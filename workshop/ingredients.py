@@ -1,6 +1,7 @@
 """Finds out what matters about the ingredients of a recipe: how rare they are, and how strong."""
 
 from rarity import combineScores
+from recipe import listFilledSlots, readRecipeKey
 
 inventionPrefix = "inventionmod:invention/"
 # For an earlier invention that was removed or forgotten, so that its recipe is not known any more.
@@ -14,22 +15,6 @@ emptyValues = [None, 0, "none"]
 # Above this, Minecraft has nothing to compare with.
 highestMinecraftScore = 100
 neighborCount = 3
-
-
-def listFilledSlots(recipe):
-    return [item for row in recipe for item in row if item != ""]
-
-
-def readRecipeKey(recipeKey):
-    """Lists the filled slots again. A / separates rows, but it can also be a part of a name."""
-    items = []
-    for text in recipeKey.split(","):
-        for piece in text.split("/"):
-            if ":" in piece:
-                items.append(piece)
-            elif piece != "" and items:
-                items[-1] += "/" + piece
-    return items
 
 
 def readInventionStats(definition):
@@ -69,7 +54,7 @@ class IngredientBook:
         if "itemRarity" in rolls:
             return rolls["itemRarity"]
         # Older inventions do not have that score, and the oldest have no luck either.
-        scores = self.listScores(readRecipeKey(invention["recipeKey"]))
+        scores = self.listScores(listFilledSlots(readRecipeKey(invention["recipeKey"])))
         return combineScores(scores, invention["definition"]["craftedCount"]) * rolls.get("luck", 1)
 
     def guessScore(self, item):
@@ -128,6 +113,42 @@ class IngredientBook:
         lessRare.sort(key=lambda facts: facts["rarity"])
         rarer.sort(key=lambda facts: facts["rarity"])
         return lessRare[-neighborCount:] + rarer[:neighborCount]
+
+    def describeRelatives(self, relatives):
+        """What Claude gets to know about similar recipes, to decide if the new one belongs with them."""
+        descriptions = []
+        for item, rows in relatives:
+            invention = self.findInvention(item)
+            if invention is None:
+                descriptions.append({"item": item, "origin": "Minecraft", "recipe": rows})
+                continue
+            definition = invention["definition"]
+            facts = {
+                "item": item,
+                "origin": "earlier invention",
+                "recipe": rows,
+                "name": definition["name"],
+                "description": definition["description"],
+            }
+            rolls = self.recipeBook.findRolls(invention["id"])
+            if rolls is not None:
+                facts["idea"] = rolls["chosenIdea"]["whatItDoes"]
+                facts["isJustAMaterial"] = rolls["impact"] == "material"
+            descriptions.append(facts)
+        return descriptions
+
+    def readRelative(self, item):
+        """Everything about the one item that a new invention has to match."""
+        invention = self.findInvention(item)
+        if invention is None:
+            return {"item": item, "definition": None, "rolls": None, "stats": self.minecraftItems.findStats(item)}
+        definition = invention["definition"]
+        return {
+            "item": item,
+            "definition": definition,
+            "rolls": self.recipeBook.findRolls(invention["id"]),
+            "stats": readInventionStats(definition),
+        }
 
     def describe(self, items):
         """What Claude gets to know about each ingredient. The numbers are only for building."""

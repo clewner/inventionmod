@@ -23,13 +23,15 @@ from demoInventions import (
 )
 from giveBodies import giveBodies
 from improveInvention import findByName, improveInvention
+from ingredients import IngredientBook
 from inventionFormat import findProblems
-from ingredients import listFilledSlots, readRecipeKey
 from inventor import Inventor, InventingFailed, applyArtReview, applyNewBodies, hideNumbers, highestAttemptCount
+from library import Library
 from listInventions import describeInvention
 from rarity import MinecraftItems, canHaveLuck, combineScores, countImportantItems
-from recipe import isValidRecipe, makeRecipeFingerprint, makeRecipeKey
+from recipe import isValidRecipe, makeRecipeFingerprint, makeRecipeKey, readRecipeKey
 from recipeBook import RecipeBook
+from relatives import RelativeFinder
 from rolls import findImpactChances, readChances
 from startFresh import setAside
 from strength import describeSimilarItems
@@ -69,6 +71,16 @@ class FakeInventor:
         self.inventCount = 0
         self.guessCount = 0
         self.shouldFail = False
+        self.relation = None
+        self.relatives = []
+        self.relative = None
+
+    def findRelation(self, recipe, ingredients, relatives, library):
+        self.relatives = relatives
+        return self.relation
+
+    def judgeImpact(self, idea):
+        return "2"
 
     def findIdea(self, recipe, ingredients, rolls):
         self.ingredients = ingredients
@@ -79,7 +91,8 @@ class FakeInventor:
         self.guessCount += 1
         return 55
 
-    def build(self, recipe, ingredients, rolls, rareInventions):
+    def build(self, recipe, ingredients, rolls, rareInventions, relative=None, library=None):
+        self.relative = relative
         self.rareInventions = rareInventions
         self.inventCount += 1
         time.sleep(0.1)
@@ -183,7 +196,7 @@ class WorkshopTest(unittest.TestCase):
 
     def testLuckIsNotShared(self):
         severalPaddles = {**paddle, "craftedCount": 4, "maxStackSize": 64, "durability": 0}
-        self.inventor.build = lambda recipe, ingredients, rolls, rareInventions: copy.deepcopy(severalPaddles)
+        self.inventor.build = lambda *details: copy.deepcopy(severalPaddles)
         with unittest.mock.patch("workshop.rollLuck", lambda scores: 1.05):
             invention = self.requestUntilDone([["minecraft:diamond"] * 3] * 3)["invention"]
         rolls = self.recipeBook.findRolls(invention["id"])
@@ -192,7 +205,7 @@ class WorkshopTest(unittest.TestCase):
 
     def testNobodyGetsMoreOutThanTheyPutIn(self):
         severalPaddles = {**paddle, "craftedCount": 8, "maxStackSize": 64, "durability": 0}
-        self.inventor.build = lambda recipe, ingredients, rolls, rareInventions: copy.deepcopy(severalPaddles)
+        self.inventor.build = lambda *details: copy.deepcopy(severalPaddles)
         for recipe, count in [([["minecraft:nether_star", "minecraft:stick"]], 1), ([["minecraft:diamond"] * 3], 3)]:
             invention = self.requestUntilDone(recipe)["invention"]
             self.assertEqual(count, invention["definition"]["craftedCount"])
@@ -211,6 +224,50 @@ class WorkshopTest(unittest.TestCase):
         after = self.client.post("/axes", json={"recipe": recipe}).get_json()
         self.assertEqual({"rarity": 1, "used": choices}, after)
         self.assertEqual(120, self.recipeBook.findRolls(invention["id"])["itemRarity"])
+
+    def testRelatedInventionKeepsWeirdnessAndImpact(self):
+        ironPaddle = [["minecraft:iron_ingot", "minecraft:iron_ingot"], ["", "minecraft:stick"]]
+        diamondPaddle = [["minecraft:diamond", "minecraft:diamond"], ["", "minecraft:stick"]]
+        first = self.requestUntilDone(ironPaddle)["invention"]
+        firstRolls = self.recipeBook.findRolls(first["id"])
+        firstItem = "inventionmod:invention/" + first["id"]
+
+        self.inventor.relation = {
+            "relation": "sameInOtherMaterial", "relatedItem": firstItem, "name": "Diamond Paddle", "whatItDoes": "Paddles.",
+        }
+        second = self.requestUntilDone(diamondPaddle)["invention"]
+        secondRolls = self.recipeBook.findRolls(second["id"])
+        self.assertEqual(firstItem, self.inventor.relatives[0]["item"])
+        self.assertEqual("Plank Paddle", self.inventor.relative["definition"]["name"])
+        self.assertEqual(firstRolls["weirdness"], secondRolls["weirdness"])
+        self.assertEqual(firstRolls["impact"], secondRolls["impact"])
+        self.assertGreater(secondRolls["rarity"], firstRolls["rarity"])
+        self.assertEqual("Diamond Paddle", secondRolls["chosenIdea"]["name"])
+
+        # Who chooses the weirdness does not want a match.
+        goldPaddle = [["minecraft:gold_ingot", "minecraft:gold_ingot"], ["", "minecraft:stick"]]
+        self.client.post("/inventions", json={"recipe": goldPaddle, "choices": {"weirdness": 6}})
+        third = self.requestUntilDone(goldPaddle)["invention"]
+        self.assertIsNone(self.inventor.relative)
+        self.assertNotIn("relation", self.recipeBook.findRolls(third["id"]))
+
+    def testNewMaterialForAMinecraftItem(self):
+        self.inventor.relation = {
+            "relation": "sameInOtherMaterial", "relatedItem": "minecraft:diamond_sword", "name": "Emerald Sword",
+            "whatItDoes": "A sword.",
+        }
+        invention = self.requestUntilDone([["minecraft:emerald"], ["minecraft:emerald"], ["minecraft:stick"]])["invention"]
+        rolls = self.recipeBook.findRolls(invention["id"])
+        self.assertEqual((1, 2), (rolls["weirdness"], rolls["impact"]))
+        self.assertEqual(7, self.inventor.relative["stats"]["attackDamage"])
+
+    def testSimilarRecipesAreInventedOneAfterTheOther(self):
+        ironPaddle = [["minecraft:iron_ingot", "minecraft:iron_ingot"], ["", "minecraft:stick"]]
+        diamondPaddle = [["minecraft:diamond", "minecraft:diamond"], ["", "minecraft:stick"]]
+        self.client.post("/inventions", json={"recipe": ironPaddle})
+        self.client.post("/inventions", json={"recipe": diamondPaddle})
+        self.requestUntilDone(diamondPaddle)
+        self.assertEqual("Plank Paddle", self.inventor.relatives[0]["name"])
 
     def testStartingFreshKeepsABackup(self):
         self.requestUntilDone(planksAndStick)
@@ -262,7 +319,7 @@ class WorkshopTest(unittest.TestCase):
 
     def testCodeStaysInTheWorkshop(self):
         withCode = {**paddle, "code": "public class Code {}", "compiledCode": {"inventionmod/invented/Code": "AAAA"}}
-        self.inventor.build = lambda recipe, ingredients, rolls, rareInventions: copy.deepcopy(withCode)
+        self.inventor.build = lambda *details: copy.deepcopy(withCode)
         definition = self.requestUntilDone(planksAndStick)["invention"]["definition"]
         self.assertNotIn("code", definition)
         self.assertIn("compiledCode", definition)
@@ -343,6 +400,19 @@ class CodeInventorTest(unittest.TestCase):
     def makeToolAnswer(self, name, details):
         block = SimpleNamespace(type="tool_use", id="tool1", name=name, input=details)
         return SimpleNamespace(stop_reason="tool_use", content=[block])
+
+    def testRelationHasToExist(self):
+        library = SimpleNamespace(hasItem=lambda item: item == "minecraft:diamond_sword", search=lambda query: "rows")
+        answer = {"relation": "sameInOtherMaterial", "relatedItem": "minecraft:diamond_sword", "name": "A", "whatItDoes": "B"}
+        answers = [
+            self.makeToolAnswer("searchLibrary", {"query": "SELECT 1"}),
+            self.makeTextAnswer(answer),
+            self.makeTextAnswer({**answer, "relatedItem": "minecraft:laser_sword"}),
+            self.makeTextAnswer({**answer, "relation": "notRelated"}),
+        ]
+        self.inventor.sendMessages = lambda *details: answers.pop(0)
+        relations = [self.inventor.findRelation(planksAndStick, {}, [], library) for attempt in range(3)]
+        self.assertEqual([answer, None, None], relations)
 
     def testLookupsAndCompiling(self):
         self.answers = [
@@ -455,7 +525,64 @@ class RarityTest(unittest.TestCase):
 
     def testRecipeKeyCanBeReadAgain(self):
         recipe = [["minecraft:stick", "", "inventionmod:invention/abc"], ["", "othermod:a/b", "#minecraft:logs"]]
-        self.assertEqual(sorted(listFilledSlots(recipe)), sorted(readRecipeKey(makeRecipeKey(recipe))))
+        mirrored = [list(reversed(row)) for row in recipe]
+        self.assertIn(readRecipeKey(makeRecipeKey(recipe)), [recipe, mirrored])
+
+
+class LibraryTest(unittest.TestCase):
+    def setUp(self):
+        self.recipeBook = RecipeBook(":memory:")
+        self.minecraftItems = MinecraftItems()
+        self.finder = RelativeFinder(self.recipeBook, self.minecraftItems)
+
+    def tearDown(self):
+        self.recipeBook.connection.close()
+
+    def add(self, inventionId, recipe, **changes):
+        definition = copy.deepcopy(paddle)
+        definition.update(changes)
+        self.recipeBook.add(makeRecipeKey(recipe), inventionId, definition)
+        idea = {"name": definition["name"], "whatItDoes": "Something."}
+        self.recipeBook.addRolls(inventionId, {"weirdness": 3, "impact": 2, "chosenIdea": idea, "itemRarity": 42})
+
+    def listRelatives(self, recipe):
+        return [item for item, rows in self.finder.findRelatives(recipe)]
+
+    def testFindsOtherMaterialsAndPieces(self):
+        self.add("paddle", [["minecraft:iron_ingot", "minecraft:iron_ingot"], ["", "minecraft:stick"]])
+        extras = [["", "minecraft:blaze_rod", ""], ["", "minecraft:gold_ingot", ""]]
+        self.add("chest", [["minecraft:magma_cream", "minecraft:iron_chestplate", "minecraft:magma_cream"]] + extras)
+
+        mirroredPaddle = [["minecraft:diamond", "minecraft:diamond"], ["minecraft:stick", ""]]
+        self.assertEqual("inventionmod:invention/paddle", self.listRelatives(mirroredPaddle)[0])
+        leggings = [["minecraft:magma_cream", "minecraft:iron_leggings", "minecraft:magma_cream"]] + extras
+        self.assertEqual(["inventionmod:invention/chest"], self.listRelatives(leggings))
+        emeraldSword = [["minecraft:emerald"], ["minecraft:emerald"], ["minecraft:stick"]]
+        self.assertTrue(any(item.endswith("_sword") for item in self.listRelatives(emeraldSword)))
+
+    def testNothingSimilar(self):
+        self.add("paddle", [["minecraft:iron_ingot", "minecraft:iron_ingot"], ["", "minecraft:stick"]])
+        self.assertEqual([], self.listRelatives([["minecraft:feather", "minecraft:clock"]]))
+
+    def testAnInventionInTheRecipeIsAlwaysFound(self):
+        self.add("cannon", [["minecraft:dispenser", "minecraft:gunpowder"]])
+        recipe = [["minecraft:netherite_ingot"] * 3, ["", "inventionmod:invention/cannon", ""]]
+        self.assertIn("inventionmod:invention/cannon", self.listRelatives(recipe))
+
+    def testSearchOnlyReads(self):
+        self.add("paddle", [["minecraft:iron_ingot", "minecraft:stick"]])
+        ingredientBook = IngredientBook(self.recipeBook, self.minecraftItems, None)
+        library = Library(self.recipeBook, self.minecraftItems, ingredientBook)
+        answer = library.search("SELECT name, rarity, impact FROM items WHERE origin = 'invention'")
+        self.assertIn('["Plank Paddle", 42, "2"]', answer)
+        for query in [
+            "DELETE FROM items", "DROP TABLE items", "ATTACH DATABASE 'other.db' AS other", "PRAGMA table_list",
+            "SELECT load_extension('other')", "SELECT 1; SELECT 2", "SELECT nothing FROM items",
+        ]:
+            self.assertIn("failed", library.search(query))
+        self.assertIn("More than 40", library.search("SELECT item FROM items").replace("There are more", "More"))
+        self.assertTrue(library.hasItem("minecraft:diamond_sword"))
+        library.close()
 
 
 class FormatTest(unittest.TestCase):

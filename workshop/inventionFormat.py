@@ -150,6 +150,13 @@ inventionSchema = makeObject({
 
 ideaSchema = makeObject({"name": text, "whatItDoes": text})
 ideasSchema = makeObject({"ideas": {"type": "array", "items": ideaSchema}})
+relationNames = ["sameInOtherMaterial", "otherPieceOfSet", "upgrade", "notRelated"]
+relationSchema = makeObject({
+    "relation": {"type": "string", "enum": relationNames},
+    "relatedItem": text,
+    "name": text,
+    "whatItDoes": text,
+})
 impactNames = [str(level) for level in impactLevels]
 impactsSchema = makeObject({"impacts": {"type": "array", "items": {"type": "string", "enum": impactNames}}})
 scoreSchema = makeObject({"score": integer})

@@ -16,6 +16,8 @@ def describeInvention(invention, rolls):
         # The first inventions with dice called it a score.
         f"  weirdness {rolls['weirdness']}, impact {rolls['impact']}, rarity {rolls.get('rarity', rolls.get('score'))}"
     )
+    if "relation" in rolls:
+        lines.append(f"  {rolls['relation']} of {rolls['relatedItem']}")
     for idea in rolls["ideas"]:
         mark = "picked" if idea == rolls["chosenIdea"] else "other idea"
         lines.append(f"  {mark}: {idea['name']}. {idea['whatItDoes']}")

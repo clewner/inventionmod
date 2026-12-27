@@ -60,6 +60,25 @@ def makeRecipeKey(recipe):
     return min(normalText, mirroredText)
 
 
+def readRecipeKey(recipeKey):
+    """The rows of the recipe again. A / separates rows, but it can also be a part of a name."""
+    rows = [[]]
+    for text in recipeKey.split(","):
+        firstPiece, *otherPieces = text.split("/")
+        rows[-1].append(firstPiece)
+        for piece in otherPieces:
+            isRestOfName = piece != "" and ":" not in piece and rows[-1][-1] != ""
+            if isRestOfName:
+                rows[-1][-1] += "/" + piece
+            else:
+                rows.append([piece])
+    return rows
+
+
+def listFilledSlots(recipe):
+    return [item for row in recipe for item in row if item != ""]
+
+
 def makeRecipeFingerprint(recipeKey):
     """A game can compare a crafting grid with this, but nobody can read the recipe from it."""
     return hashlib.sha256(recipeKey.encode("utf-8")).hexdigest()

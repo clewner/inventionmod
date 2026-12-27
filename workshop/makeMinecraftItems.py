@@ -72,6 +72,15 @@ def readIngredients(recipe):
     return ingredients
 
 
+def readRows(recipe):
+    """The crafting grid, with "" for an empty slot. A recipe without a shape is one long row, and None is not crafting."""
+    if recipe["type"] == "minecraft:crafting_shaped":
+        return [[recipe["key"].get(symbol, "") for symbol in row] for row in recipe["pattern"]]
+    if recipe["type"] == "minecraft:crafting_shapeless":
+        return [recipe["ingredients"]]
+    return None
+
+
 def readServerFiles():
     recipes = {}
     tags = {}
@@ -93,7 +102,11 @@ def readServerFiles():
                 count = 1 if isinstance(result, str) else result.get("count", 1)
                 ingredients = readIngredients(recipe)
                 if resultItem is not None and ingredients:
-                    recipes.setdefault(resultItem, []).append({"count": count, "ingredients": ingredients})
+                    facts = {"count": count, "ingredients": ingredients}
+                    rows = readRows(recipe)
+                    if rows is not None:
+                        facts["rows"] = rows
+                    recipes.setdefault(resultItem, []).append(facts)
     return recipes, tags
 
 
