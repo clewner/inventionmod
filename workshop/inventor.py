@@ -419,6 +419,7 @@ class Inventor:
                 f"{describeRecipe(recipe, ingredients)}\n\n{describeRolls(rolls)}\n\n"
                 f"This is the idea that was picked for it:\n\n{idea['name']}: {idea['whatItDoes']}\n\n"
                 "Build this idea, and fill in what it leaves open.\n\n"
+                f"One craft can give at most {rolls['highestCount']} of it, so `craftedCount` cannot be higher.\n\n"
                 f"This recipe has rarity {round(rolls['rarity'])}. That decides how big its numbers are, and nothing "
                 "else. These are Minecraft's own items whose rarity is closest, for each kind of thing:\n\n"
                 f"{describeSimilarItems(self.minecraftItems, round(rolls['rarity']))}{rareInventionsText}"

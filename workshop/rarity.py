@@ -6,7 +6,7 @@ import fnmatch
 import json
 from pathlib import Path
 
-from balance import closeItemDivisor, closeItemPercent, middleItemDivisor, middleItemPercent, rawScores
+from balance import closeItemDivisor, closeItemPercent, luckItemPercent, middleItemDivisor, middleItemPercent, rawScores
 
 itemsFile = Path(__file__).with_name("minecraftItems.json")
 minecraftPrefix = "minecraft:"
@@ -41,6 +41,19 @@ def combineScores(ingredientScores, madeCount=1):
         elif score >= rarestScore * middleItemPercent / 100:
             extraScore += rarestScore / middleItemDivisor
     return rarestScore + extraScore / madeCount
+
+
+def countImportantItems(ingredientScores):
+    """How many ingredients count: the rarest one, and those that add something to its score."""
+    lowestScore = max(ingredientScores) * middleItemPercent / 100
+    return len([score for score in ingredientScores if score >= lowestScore])
+
+
+def canHaveLuck(ingredientScores):
+    """Only if another ingredient is nearly as rare as the rarest one. So adding a stick is not a new chance."""
+    scores = sorted(ingredientScores)
+    rarestScore = scores.pop()
+    return len(scores) > 0 and scores[-1] > rarestScore * luckItemPercent / 100
 
 
 class MinecraftItems:

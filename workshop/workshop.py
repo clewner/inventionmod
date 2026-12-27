@@ -9,7 +9,7 @@ import uuid
 from flask import Flask, jsonify, request
 
 from ingredients import IngredientBook, listFilledSlots
-from rarity import MinecraftItems
+from rarity import MinecraftItems, canHaveLuck, combineScores, countImportantItems
 from recipe import hasEnoughIngredients, isValidRecipe, makeRecipeFingerprint, makeRecipeKey
 from rolls import rollNumbers
 
@@ -57,13 +57,18 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
         try:
             items = listFilledSlots(recipe)
             rolls = rollNumbers()
-            rolls["rarity"] = round(ingredientBook.scoreItems(items) * rolls["luck"], 1)
+            scores = ingredientBook.listScores(items)
+            if not canHaveLuck(scores):
+                rolls["luck"] = 1
+            rolls["rarity"] = round(combineScores(scores) * rolls["luck"], 1)
+            # Nobody can get more rare things out of a recipe than they put in.
+            rolls["highestCount"] = countImportantItems(scores)
             ingredients = ingredientBook.describe(items)
             rolls["ideas"], rolls["chosenIdea"] = inventor.findIdea(recipe, ingredients, rolls)
             rareInventions = ingredientBook.listRareInventions(rolls["rarity"])
             definition = inventor.build(recipe, ingredients, rolls, rareInventions)
-            itemScore = ingredientBook.scoreItems(items, definition["craftedCount"])
-            rolls["itemRarity"] = round(itemScore * rolls["luck"], 1)
+            definition["craftedCount"] = min(definition["craftedCount"], rolls["highestCount"])
+            rolls["itemRarity"] = round(combineScores(scores, definition["craftedCount"]) * rolls["luck"], 1)
             inventionId = uuid.uuid4().hex[:12]
             recipeBook.addRolls(inventionId, rolls)
             recipeBook.add(recipeKey, inventionId, definition)
@@ -78,6 +83,7 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
     def repairInBackground(invention, errorText):
         try:
             definition = inventor.repair(invention["definition"], errorText)
+            definition["craftedCount"] = invention["definition"]["craftedCount"]
             recipeBook.replaceDefinition(invention["id"], definition)
         except Exception:
             logger.exception("Could not repair %s", invention["id"])

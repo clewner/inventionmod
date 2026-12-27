@@ -20,7 +20,7 @@ You return everything the item needs to exist: its name, art, numbers, any block
 
 - `name`: at most 40 characters. `description`: at most 160 characters.
 - `designNotes`: your plan. Write it first: the idea, how the player uses it, and which parts it needs.
-- `craftedCount`: how many one craft gives: 1 for tools, gear and strong things, and a few for ammunition, blocks and cheap materials. `maxStackSize`: 1 to 64.
+- `craftedCount`: how many one craft gives: 1 for tools, gear and strong things, and a few for ammunition, blocks and cheap materials, if the request allows that many. `maxStackSize`: 1 to 64.
 - `durability`: 0 means it never wears out. Otherwise `maxStackSize` must be 1. Hitting and mining wear it by 1; your script can wear it with `event.item.damage(1)`.
 - `shimmers`: the enchanted glint. `heldLikeTool`: true for tools, weapons and rods, false for flat things.
 - `attackDamage`: total damage of a hit. A bare hand is 1, a wooden sword 4, a diamond sword 7. `attackSpeed`: hits per second. A bare hand is 4, a sword 1.6. Use 1 and 4 for things that are not weapons.

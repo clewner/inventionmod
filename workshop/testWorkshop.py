@@ -27,7 +27,7 @@ from inventionFormat import findProblems
 from ingredients import listFilledSlots, readRecipeKey
 from inventor import Inventor, InventingFailed, applyArtReview, applyNewBodies, hideNumbers, highestAttemptCount
 from listInventions import describeInvention
-from rarity import MinecraftItems, combineScores
+from rarity import MinecraftItems, canHaveLuck, combineScores, countImportantItems
 from recipe import isValidRecipe, makeRecipeFingerprint, makeRecipeKey
 from recipeBook import RecipeBook
 from strength import describeSimilarItems
@@ -146,8 +146,13 @@ class WorkshopTest(unittest.TestCase):
     def testDiceAreKeptInTheWorkshop(self):
         invention = self.requestUntilDone([["minecraft:diamond", "minecraft:dirt"]])["invention"]
         rolls = self.recipeBook.findRolls(invention["id"])
-        self.assertAlmostEqual(50 * rolls["luck"], rolls["rarity"], 1)
-        self.assertTrue(0.95 <= rolls["luck"] <= 1.05)
+        # Dirt is not rare enough for luck.
+        self.assertEqual(1, rolls["luck"])
+        self.assertEqual(50, rolls["rarity"])
+        second = self.requestUntilDone([["minecraft:diamond", "minecraft:diamond"]])["invention"]
+        secondRolls = self.recipeBook.findRolls(second["id"])
+        self.assertTrue(0.95 <= secondRolls["luck"] <= 1.05)
+        self.assertAlmostEqual((50 + 50 / 75) * secondRolls["luck"], secondRolls["rarity"], 1)
         self.assertIn("picked: Paddle", describeInvention(self.recipeBook.findById(invention["id"]), rolls))
         self.assertNotIn("weirdness", str(self.client.get("/inventions?after=0").get_json()))
 
@@ -182,6 +187,13 @@ class WorkshopTest(unittest.TestCase):
         rolls = self.recipeBook.findRolls(invention["id"])
         self.assertEqual(round((50 + 8 * 50 / 75) * 1.05, 1), rolls["rarity"])
         self.assertEqual(round((50 + 2 * 50 / 75) * 1.05, 1), rolls["itemRarity"])
+
+    def testNobodyGetsMoreOutThanTheyPutIn(self):
+        severalPaddles = {**paddle, "craftedCount": 8, "maxStackSize": 64, "durability": 0}
+        self.inventor.build = lambda recipe, ingredients, rolls, rareInventions: copy.deepcopy(severalPaddles)
+        for recipe, count in [([["minecraft:nether_star", "minecraft:stick"]], 1), ([["minecraft:diamond"] * 3], 3)]:
+            invention = self.requestUntilDone(recipe)["invention"]
+            self.assertEqual(count, invention["definition"]["craftedCount"])
 
     def testUnknownItemsAreGuessedOnce(self):
         first = self.requestUntilDone([["othermod:ruby", "minecraft:stick"]])["invention"]
@@ -356,6 +368,15 @@ class RarityTest(unittest.TestCase):
         # Minecraft's own items stop at 100, but inventions do not.
         self.assertEqual(100, max(self.minecraftItems.scores.values()))
         self.assertAlmostEqual(100 + 8 * 100 / 75, combineScores([100] * 9))
+
+    def testWhichIngredientsCount(self):
+        self.assertEqual(3, countImportantItems([100, 60, 95, 59]))
+        self.assertTrue(canHaveLuck([100, 76]))
+        self.assertFalse(canHaveLuck([100, 75, 1]))
+
+    def testScoresThatWereWrong(self):
+        self.assertLess(self.minecraftItems.findScore("minecraft:cake"), 5)
+        self.assertAlmostEqual(72 + 3 * 72 / 75, self.minecraftItems.findScore("minecraft:netherite_ingot"))
 
     def testSeveralThingsShareTheExtraScore(self):
         self.assertAlmostEqual(75 + 8, combineScores([75] * 9))

@@ -69,8 +69,8 @@ class IngredientBook:
         if "itemRarity" in rolls:
             return rolls["itemRarity"]
         # Older inventions do not have that score, and the oldest have no luck either.
-        items = readRecipeKey(invention["recipeKey"])
-        return self.scoreItems(items, invention["definition"]["craftedCount"]) * rolls.get("luck", 1)
+        scores = self.listScores(readRecipeKey(invention["recipeKey"]))
+        return combineScores(scores, invention["definition"]["craftedCount"]) * rolls.get("luck", 1)
 
     def guessScore(self, item):
         """Items from other mods are not in Minecraft's own list, so Claude guesses once, and that is kept."""
@@ -87,8 +87,8 @@ class IngredientBook:
         score = self.minecraftItems.findScore(item)
         return self.guessScore(item) if score is None else score
 
-    def scoreItems(self, items, madeCount=1):
-        return combineScores([self.scoreItem(item) for item in items], madeCount)
+    def listScores(self, items):
+        return [self.scoreItem(item) for item in items]
 
     def listRareInventions(self, score):
         """The earlier inventions that are about as rare, if the score is higher than anything in Minecraft."""
