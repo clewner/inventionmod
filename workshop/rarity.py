@@ -10,9 +10,8 @@ from balance import closeItemDivisor, closeItemPercent, middleItemDivisor, middl
 
 itemsFile = Path(__file__).with_name("minecraftItems.json")
 minecraftPrefix = "minecraft:"
-# Another way to make something only counts if it is at least 10% easier. Blocks and slabs can be turned into each other
-# forever, and without this they would get a little easier each time.
-easierWayShare = 0.9
+# Smaller steps than this are only rounding.
+smallestChange = 0.01
 
 
 def findRawScore(shortName):
@@ -30,25 +29,18 @@ def findRawScore(shortName):
     return bestScore
 
 
-def combineScores(ingredientScores):
-    """How rare a recipe is: as rare as its rarest item, plus a little for others that are nearly as rare."""
+def combineScores(ingredientScores, madeCount=1):
+    """How rare each thing is that a recipe makes: as rare as the rarest ingredient, plus a little for others that are
+    nearly as rare. If the recipe makes several things, they share that extra score."""
     scores = sorted(ingredientScores)
     rarestScore = scores.pop()
-    total = rarestScore
+    extraScore = 0
     for score in scores:
         if score > rarestScore * closeItemPercent / 100:
-            total += rarestScore / closeItemDivisor
+            extraScore += rarestScore / closeItemDivisor
         elif score >= rarestScore * middleItemPercent / 100:
-            total += rarestScore / middleItemDivisor
-    return total
-
-
-def scoreOneOf(recipeScore, madeCount):
-    """How rare one thing is, if the recipe makes several.
-
-    Making more counts against it just as much as putting in more counts for it. So turning 8 rare things into 8 others,
-    again and again, never makes them rarer."""
-    return recipeScore / (1 + (madeCount - 1) / closeItemDivisor)
+            extraScore += rarestScore / middleItemDivisor
+    return rarestScore + extraScore / madeCount
 
 
 class MinecraftItems:
@@ -81,7 +73,7 @@ class MinecraftItems:
         for recipe in self.items[item]["recipes"]:
             ingredientScores = [self.scoreCheapest(ingredient, scores) for ingredient in recipe["ingredients"]]
             if None not in ingredientScores:
-                possibleScores.append(scoreOneOf(combineScores(ingredientScores), recipe["count"]))
+                possibleScores.append(combineScores(ingredientScores, recipe["count"]))
         return min(100, *possibleScores) if possibleScores else None
 
     def makeScores(self):
@@ -101,7 +93,7 @@ class MinecraftItems:
                     continue
                 score = self.scoreCrafted(item, scores)
                 isNew = item not in scores
-                if score is not None and (isNew or score < scores[item] * easierWayShare):
+                if score is not None and (isNew or score < scores[item] - smallestChange):
                     scores[item] = score
                     hasChanged = True
         return scores

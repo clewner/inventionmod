@@ -23,6 +23,7 @@ impactLevels = {
 # - A close item has more than 90% of the rarest score. It adds 1/75 of the rarest score.
 # - A middle item has 60% to 90% of the rarest score. It adds 1/150 of the rarest score.
 # - Anything lower adds nothing.
+# If the recipe makes several things, they share what was added.
 closeItemPercent = 90
 closeItemDivisor = 75
 middleItemPercent = 60

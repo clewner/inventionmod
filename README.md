@@ -55,9 +55,9 @@ you how many there are, and waits for your yes, before it starts.
 2. **Ideas.** Claude thinks of five different ideas that fit. Another question checks how much each one matters, and
    ideas that go too far are replaced. One is picked at random.
 3. **Rarity.** The workshop scores the recipe by how hard its ingredients are to get. The rarest one sets
-   the score, and others that are nearly as rare add a little. Then it changes by up to 5% at random, and stays that way.
-   Minecraft's own items go from 0 to 100, and inventions can go higher. This only decides how big the numbers are, such
-   as damage and armor.
+   the score, and others that are nearly as rare add a little. If the recipe makes several things, they share what was
+   added. Then the score changes by up to 5% at random, and stays that way. Minecraft's own items go from 0 to 100, and
+   inventions can go higher. This only decides how big the numbers are, such as damage and armor.
 4. **Building.** Claude builds that idea. It gets the exact stats of the ingredients, and of Minecraft's own items that
    are a little less rare and a little rarer than the recipe, and places its numbers between those. Above 100, it goes
    on from there and looks at earlier inventions that are about as rare. There is no limit except those of the game itself.

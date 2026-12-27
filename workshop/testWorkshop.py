@@ -27,7 +27,7 @@ from inventionFormat import findProblems
 from ingredients import listFilledSlots, readRecipeKey
 from inventor import Inventor, InventingFailed, applyArtReview, applyNewBodies, hideNumbers, highestAttemptCount
 from listInventions import describeInvention
-from rarity import MinecraftItems, combineScores, scoreOneOf
+from rarity import MinecraftItems, combineScores
 from recipe import isValidRecipe, makeRecipeFingerprint, makeRecipeKey
 from recipeBook import RecipeBook
 from strength import describeSimilarItems
@@ -172,6 +172,16 @@ class WorkshopTest(unittest.TestCase):
             second = self.requestUntilDone([[ingredient, "minecraft:stick"]])["invention"]
         self.assertEqual(110.7, self.recipeBook.findRolls(second["id"])["rarity"])
         self.assertEqual([110.7], [facts["rarity"] for facts in self.inventor.rareInventions])
+
+    def testLuckIsNotShared(self):
+        severalPaddles = {**paddle, "craftedCount": 4, "maxStackSize": 64, "durability": 0}
+        self.inventor.build = lambda recipe, ingredients, rolls, rareInventions: copy.deepcopy(severalPaddles)
+        makeRolls = lambda: {"weirdness": 2, "impact": 3, "luck": 1.05}
+        with unittest.mock.patch("workshop.rollNumbers", makeRolls):
+            invention = self.requestUntilDone([["minecraft:diamond"] * 3] * 3)["invention"]
+        rolls = self.recipeBook.findRolls(invention["id"])
+        self.assertEqual(round((50 + 8 * 50 / 75) * 1.05, 1), rolls["rarity"])
+        self.assertEqual(round((50 + 2 * 50 / 75) * 1.05, 1), rolls["itemRarity"])
 
     def testUnknownItemsAreGuessedOnce(self):
         first = self.requestUntilDone([["othermod:ruby", "minecraft:stick"]])["invention"]
@@ -333,7 +343,7 @@ class RarityTest(unittest.TestCase):
     def testAmountsCountALittle(self):
         findScore = self.minecraftItems.findScore
         self.assertAlmostEqual(20 + 8 * 20 / 75, findScore("minecraft:iron_block"))
-        self.assertLess(findScore("minecraft:iron_nugget"), findScore("minecraft:iron_ingot"))
+        self.assertAlmostEqual(20, findScore("minecraft:iron_nugget"))
         self.assertLess(findScore("minecraft:diamond_sword"), findScore("minecraft:diamond_chestplate"))
         self.assertLess(findScore("minecraft:diamond_chestplate"), findScore("minecraft:netherite_chestplate"))
         self.assertLess(findScore("#minecraft:planks"), 5)
@@ -347,11 +357,10 @@ class RarityTest(unittest.TestCase):
         self.assertEqual(100, max(self.minecraftItems.scores.values()))
         self.assertAlmostEqual(100 + 8 * 100 / 75, combineScores([100] * 9))
 
-    def testMakingSeveralIsNoFreeWayToClimb(self):
-        for count in range(2, 10):
-            self.assertAlmostEqual(95, scoreOneOf(combineScores([95] * count), count))
-            pieceScore = scoreOneOf(combineScores([95, 1]), count)
-            self.assertLessEqual(combineScores([pieceScore] * count), 95.001)
+    def testSeveralThingsShareTheExtraScore(self):
+        self.assertAlmostEqual(75 + 8, combineScores([75] * 9))
+        self.assertAlmostEqual(75 + 2, combineScores([75] * 9, 4))
+        self.assertAlmostEqual(75, combineScores([75, 1], 8))
 
     def testSimilarItemsAreJustBelowAndAbove(self):
         text = describeSimilarItems(self.minecraftItems, 40)
