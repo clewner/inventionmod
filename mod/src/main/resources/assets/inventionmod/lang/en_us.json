@@ -41,5 +41,16 @@
 	"inventionmod.list.script": "%s",
 	"inventionmod.list.code_running": "%s (runs its own code)",
 	"inventionmod.list.code_not_running": "%s (has its own code, which is not running)",
-	"inventionmod.list.count": "%s inventions."
+	"inventionmod.list.count": "%s inventions.",
+	"item.inventionmod.invention_book": "Book of Inventions",
+	"inventionmod.book.empty": "You have not invented anything yet. Everything you invent at an inventing table will be listed here.",
+	"inventionmod.axes.title": "Creative mode",
+	"inventionmod.axes.weirdness": "Weirdness",
+	"inventionmod.axes.impact": "Impact",
+	"inventionmod.axes.rarity": "Rarity",
+	"inventionmod.axes.rarity.tooltip": "The grey number is what the formula says. Type another one from 0 to 1000 to use that instead.",
+	"inventionmod.axes.automatic": "Auto",
+	"inventionmod.axes.material": "Material",
+	"inventionmod.axes.made_with": "It was made with:",
+	"inventionmod.axes.used": "It was made with weirdness %s, impact %s and rarity %s."
 }

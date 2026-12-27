@@ -31,6 +31,7 @@ from rarity import MinecraftItems, canHaveLuck, combineScores, countImportantIte
 from recipe import isValidRecipe, makeRecipeFingerprint, makeRecipeKey
 from recipeBook import RecipeBook
 from rolls import findImpactChances, readChances
+from startFresh import setAside
 from strength import describeSimilarItems
 from workshop import createWorkshop
 
@@ -195,6 +196,45 @@ class WorkshopTest(unittest.TestCase):
         for recipe, count in [([["minecraft:nether_star", "minecraft:stick"]], 1), ([["minecraft:diamond"] * 3], 3)]:
             invention = self.requestUntilDone(recipe)["invention"]
             self.assertEqual(count, invention["definition"]["craftedCount"])
+
+    def testCreativePlayersCanChoose(self):
+        recipe = [["minecraft:dirt", "minecraft:stick"]]
+        choices = {"weirdness": 6, "impact": "material", "rarity": 120}
+        for wrong in [{"weirdness": 7}, {"impact": [1]}, {"rarity": -1}, {"rarity": "high"}, 3]:
+            answer = self.client.post("/inventions", json={"recipe": recipe, "choices": wrong})
+            self.assertEqual(400, answer.status_code)
+
+        before = self.client.post("/axes", json={"recipe": recipe}).get_json()
+        self.assertEqual({"rarity": 1, "used": None}, before)
+        self.client.post("/inventions", json={"recipe": recipe, "choices": choices})
+        invention = self.requestUntilDone(recipe)["invention"]
+        after = self.client.post("/axes", json={"recipe": recipe}).get_json()
+        self.assertEqual({"rarity": 1, "used": choices}, after)
+        self.assertEqual(120, self.recipeBook.findRolls(invention["id"])["itemRarity"])
+
+    def testStartingFreshKeepsABackup(self):
+        self.requestUntilDone(planksAndStick)
+        databaseFile = Path(self.folder.name) / "test.db"
+        oldBookId = self.recipeBook.bookId
+        self.recipeBook.connection.close()
+        backupFile = setAside(databaseFile)
+        self.recipeBook = RecipeBook(str(databaseFile))
+        self.assertEqual([], self.recipeBook.listAll())
+        # Games notice the new book by this, and forget the old inventions.
+        self.assertNotEqual(oldBookId, self.recipeBook.bookId)
+        oldBook = RecipeBook(str(backupFile))
+        self.assertEqual(1, len(oldBook.listAll()))
+        oldBook.connection.close()
+
+    def testForgottenInventionsAreNotGuessed(self):
+        invention = self.requestUntilDone([["inventionmod:invention/abc123", "minecraft:stick"]])["invention"]
+        self.assertEqual(20, self.recipeBook.findRolls(invention["id"])["rarity"])
+        self.assertEqual(0, self.inventor.guessCount)
+
+    def testUnknownItemHasNoScoreYet(self):
+        answer = self.client.post("/axes", json={"recipe": [["othermod:ruby", "minecraft:stick"]]}).get_json()
+        self.assertIsNone(answer["rarity"])
+        self.assertEqual(0, self.inventor.guessCount)
 
     def testUnknownItemsAreGuessedOnce(self):
         first = self.requestUntilDone([["othermod:ruby", "minecraft:stick"]])["invention"]

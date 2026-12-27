@@ -5,8 +5,10 @@ import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import inventionmod.book.BookPackets;
 import inventionmod.code.CodeRunner;
 import inventionmod.code.InventionCommands;
+import inventionmod.network.AxisPackets;
 import inventionmod.network.InventionPackets;
 import inventionmod.player.PlayerKeys;
 import inventionmod.screen.ScreenEffects;
@@ -22,6 +24,8 @@ public class InventionMod implements ModInitializer {
 	public void onInitialize() {
 		ModContent.register();
 		InventionPackets.register();
+		AxisPackets.register();
+		BookPackets.register();
 		ScreenEffects.register();
 		VisualPackets.register();
 		PlayerKeys.register();

@@ -13,7 +13,9 @@ import net.minecraft.client.core.registries.BuiltInClientRegistries;
 
 import inventionmod.InventionMod;
 import inventionmod.ModContent;
+import inventionmod.book.BookPackets.BookPart;
 import inventionmod.invention.InventionLibrary;
+import inventionmod.network.AxisPackets.AxesInfo;
 import inventionmod.network.InventionPackets.InventAnswer;
 import inventionmod.network.InventionPackets.InventionInfo;
 import inventionmod.window.WindowPackets.WindowUpdate;
@@ -34,6 +36,8 @@ public class InventionModClient implements ClientModInitializer {
 				(info, context) -> InventionQuestions.receive(context.client(), info.read()));
 		ClientPlayNetworking.registerGlobalReceiver(InventAnswer.TYPE,
 				(answer, context) -> InventingScreen.finishWaiting(answer.recipeKey()));
+		ClientPlayNetworking.registerGlobalReceiver(AxesInfo.TYPE, (info, context) -> InventingScreen.receiveAxes(info));
+		ClientPlayNetworking.registerGlobalReceiver(BookPart.TYPE, (part, context) -> InventionBookScreen.receive(part));
 		// Minecraft drops waiting work when a player leaves, so the old world is forgotten when the next one starts.
 		ClientPlayConnectionEvents.JOIN.register((listener, sender, client) -> {
 			InventionLibrary.CLIENT.clear();

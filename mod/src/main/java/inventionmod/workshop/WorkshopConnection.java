@@ -13,6 +13,7 @@ import com.google.gson.Gson;
 import org.jspecify.annotations.Nullable;
 
 import inventionmod.invention.Invention;
+import inventionmod.table.AxisChoices;
 
 /** Talks to the shared workshop over the internet. Nothing here makes the game wait. */
 class WorkshopConnection {
@@ -33,12 +34,28 @@ class WorkshopConnection {
 		List<Invention> inventions = List.of();
 	}
 
+	/** What the workshop says about a recipe. Things that it does not know are missing. */
+	static class AxesAnswer {
+		@Nullable Double rarity;
+		@Nullable UsedAxes used;
+	}
+
+	static class UsedAxes {
+		int weirdness;
+		String impact = "";
+		@Nullable Double rarity;
+	}
+
 	WorkshopConnection(String address) {
 		this.address = address.endsWith("/") ? address.substring(0, address.length() - 1) : address;
 	}
 
-	CompletableFuture<InventAnswer> requestInvention(List<List<String>> recipe) {
-		return send(post("/inventions", Map.of("recipe", recipe)), InventAnswer.class);
+	CompletableFuture<InventAnswer> requestInvention(List<List<String>> recipe, AxisChoices choices) {
+		return send(post("/inventions", Map.of("recipe", recipe, "choices", choices.listChosen())), InventAnswer.class);
+	}
+
+	CompletableFuture<AxesAnswer> findAxes(List<List<String>> recipe) {
+		return send(post("/axes", Map.of("recipe", recipe)), AxesAnswer.class);
 	}
 
 	CompletableFuture<InventionList> findChangesAfter(long changeNumber) {

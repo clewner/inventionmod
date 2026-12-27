@@ -8,16 +8,21 @@ import java.util.HexFormat;
 import java.util.List;
 
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
 
 import inventionmod.ModContent;
+import inventionmod.item.InventionStacks;
 
 /** Writes what is in a crafting grid as text, in the same way as recipe.py in the workshop. */
 public class RecipeShape {
 	/** One item alone cannot be invented from. The same number as in recipe.py in the workshop. */
 	private static final int FEWEST_INGREDIENTS = 2;
+	private static final String ANY_PLANKS = "#minecraft:planks";
+	private static final String ANY_LOGS = "#minecraft:logs";
 
 	/** Counts filled slots, so a stack in one slot is one ingredient. */
 	public static boolean hasEnoughIngredients(CraftingInput input) {
@@ -60,16 +65,36 @@ public class RecipeShape {
 		return String.join("/", rows.stream().map(row -> String.join(",", row)).toList());
 	}
 
+	/** The other way around: an item that has this name in a recipe. */
+	public static ItemStack makeExample(String name) {
+		if (name.isEmpty()) {
+			return ItemStack.EMPTY;
+		}
+		if (name.equals(ANY_PLANKS)) {
+			return new ItemStack(Items.OAK_PLANKS);
+		}
+		if (name.equals(ANY_LOGS)) {
+			return new ItemStack(Items.OAK_LOG);
+		}
+		String inventionStart = BuiltInRegistries.ITEM.getKey(ModContent.ITEM) + "/";
+		if (name.startsWith(inventionStart)) {
+			Invention invention = InventionLibrary.SERVER.findById(name.substring(inventionStart.length()));
+			return invention == null ? new ItemStack(ModContent.ITEM) : InventionStacks.create(invention, 1);
+		}
+		Identifier itemId = Identifier.tryParse(name);
+		return itemId == null ? ItemStack.EMPTY : new ItemStack(BuiltInRegistries.ITEM.getValue(itemId));
+	}
+
 	private static String nameOf(ItemStack stack) {
 		if (stack.isEmpty()) {
 			return "";
 		}
 		// Any planks and any logs count as the same ingredient, as in most of Minecraft's recipes.
 		if (stack.is(ItemTags.PLANKS)) {
-			return "#minecraft:planks";
+			return ANY_PLANKS;
 		}
 		if (stack.is(ItemTags.LOGS)) {
-			return "#minecraft:logs";
+			return ANY_LOGS;
 		}
 		String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
 		String inventionId = stack.get(ModContent.INVENTION_ID);

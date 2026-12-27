@@ -8,6 +8,7 @@ import uuid
 
 from flask import Flask, jsonify, request
 
+from choices import areValidChoices
 from ingredients import IngredientBook, listFilledSlots
 from rarity import MinecraftItems, combineScores, countImportantItems
 from recipe import hasEnoughIngredients, isValidRecipe, makeRecipeFingerprint, makeRecipeKey
@@ -35,7 +36,9 @@ def hideRecipe(invention):
     }
 
 
-def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayForOneAddress=30):
+def createWorkshop(
+    recipeBook, inventor, inventionsPerDay=200, inventionsPerDayForOneAddress=30, allowsCreativeChoices=True
+):
     application = Flask(__name__)
     application.config["MAX_CONTENT_LENGTH"] = 16 * 1024
 
@@ -53,15 +56,23 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
         }
         return recipeBook.tryToUse(today, limits)
 
-    def inventInBackground(recipeKey, recipe):
+    def rollForRecipe(scores, choices):
+        """The dice and the formula decide everything that nobody chose."""
+        luck = 1 if "rarity" in choices else rollLuck(scores)
+        rarity = choices.get("rarity", round(combineScores(scores) * luck, 1))
+        rolls = rollNumbers(rarity)
+        rolls["luck"] = luck
+        rolls["rarity"] = rarity
+        for name in ["weirdness", "impact"]:
+            if name in choices:
+                rolls[name] = choices[name]
+        return rolls
+
+    def inventInBackground(recipeKey, recipe, choices):
         try:
             items = listFilledSlots(recipe)
             scores = ingredientBook.listScores(items)
-            luck = rollLuck(scores)
-            rarity = round(combineScores(scores) * luck, 1)
-            rolls = rollNumbers(rarity)
-            rolls["luck"] = luck
-            rolls["rarity"] = rarity
+            rolls = rollForRecipe(scores, choices)
             # Nobody can get more rare things out of a recipe than they put in.
             rolls["highestCount"] = countImportantItems(scores)
             ingredients = ingredientBook.describe(items)
@@ -69,7 +80,8 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
             rareInventions = ingredientBook.listRareInventions(rolls["rarity"])
             definition = inventor.build(recipe, ingredients, rolls, rareInventions)
             definition["craftedCount"] = min(definition["craftedCount"], rolls["highestCount"])
-            rolls["itemRarity"] = round(combineScores(scores, definition["craftedCount"]) * rolls["luck"], 1)
+            itemScore = round(combineScores(scores, definition["craftedCount"]) * rolls["luck"], 1)
+            rolls["itemRarity"] = choices.get("rarity", itemScore)
             inventionId = uuid.uuid4().hex[:12]
             recipeBook.addRolls(inventionId, rolls)
             recipeBook.add(recipeKey, inventionId, definition)
@@ -100,6 +112,11 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
         if not isValidRecipe(recipe):
             return jsonify(status="failed", message="That is not a valid recipe."), 400
         recipeKey = makeRecipeKey(recipe)
+        choices = body.get("choices", {})
+        if not areValidChoices(choices):
+            return jsonify(status="failed", message="That cannot be chosen."), 400
+        if not allowsCreativeChoices:
+            choices = {}
 
         with lock:
             invention = recipeBook.findByRecipe(recipeKey)
@@ -116,8 +133,25 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
                 return jsonify(status="failed", message="The workshop is out of ideas for today."), 429
             recipesInProgress.add(recipeKey)
 
-        threading.Thread(target=inventInBackground, args=(recipeKey, recipe), daemon=True).start()
+        threading.Thread(target=inventInBackground, args=(recipeKey, recipe, choices), daemon=True).start()
         return jsonify(status="inventing")
+
+    @application.post("/axes")
+    def showAxes():
+        """For creative mode: how rare a recipe is, and what was used if it was invented already."""
+        body = request.get_json(silent=True)
+        recipe = body.get("recipe") if isinstance(body, dict) else None
+        if not isValidRecipe(recipe):
+            return jsonify(status="failed"), 400
+        answer = {"rarity": ingredientBook.scoreWithoutGuessing(listFilledSlots(recipe)), "used": None}
+        invention = recipeBook.findByRecipe(makeRecipeKey(recipe))
+        rolls = recipeBook.findRolls(invention["id"]) if invention is not None else None
+        if rolls is not None:
+            # The first inventions with dice have no rarity.
+            answer["used"] = {
+                "weirdness": rolls["weirdness"], "impact": str(rolls["impact"]), "rarity": rolls.get("rarity"),
+            }
+        return jsonify(answer)
 
     @application.get("/inventions")
     def listInventions():
@@ -161,6 +195,7 @@ def startWorkshop():
         Inventor(makeCodeLab()),
         inventionsPerDay=int(os.environ.get("INVENTIONS_PER_DAY", "200")),
         inventionsPerDayForOneAddress=int(os.environ.get("INVENTIONS_PER_DAY_FOR_ONE_ADDRESS", "30")),
+        allowsCreativeChoices=os.environ.get("ALLOW_CREATIVE_CHOICES", "yes") != "no",
     )
     workshop.run(
         host=os.environ.get("WORKSHOP_HOST", "127.0.0.1"),

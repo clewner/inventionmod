@@ -117,6 +117,25 @@ workshop and run this in the same folder. It cannot be undone:
 
     .venv/bin/python removeInvention.py "Copper Scope"
 
+## Start fresh
+
+To forget all inventions, so that every recipe can be invented again, stop the workshop and run this in the same folder:
+
+    .venv/bin/python startFresh.py
+
+It waits for your yes, and keeps the old inventions in a file called `inventions-before-` and the time. Then start the
+workshop again. Every world that uses the workshop forgets the old inventions a few seconds after it is opened, and the
+Book of Inventions no longer lists them. To get them back, stop the workshop and rename that file to `inventions.db`.
+Do that before you invent anything new, or put the new `inventions.db` somewhere else first.
+
+What is left of the old inventions in a world:
+
+- **Items** stay in chests and inventories, but do nothing and have no picture. You can throw them away.
+- **Blocks** stay where they are, but do nothing, and drop nothing when you break them.
+- **Creatures and vehicles** disappear when their part of the world is loaded, with everything in them.
+
+Things stored inside an old invention may be lost, so take them out first.
+
 ## Driving, windows and keys
 
 - **Driving.** Players can sit on an invention and steer it on the ground, on water or in the air, with up to 6 seats.
@@ -157,6 +176,29 @@ Each invention costs 1 diamond, which goes into the slot next to the button, and
 if the invention fails, or if the recipe turns out to exist already. In creative mode it is free. To change the price,
 edit `inventingItem`, `inventingItemCount` and `inventingLevels` in `config/inventionmod.json` and start the world again.
 
+## Choosing the numbers in creative mode
+
+In creative mode, a panel next to the inventing table shows the weirdness, the impact and the rarity. Each one can be
+set, or left on automatic. The grey number is the rarity that the formula gives. After inventing, the panel and the chat
+say what the invention was made with. The panel hides while Minecraft's green recipe book is open, because there is no
+room for both.
+
+What you choose stays that way for everyone who uses the workshop, in survival too. Dirt and a stick with rarity 500 are
+a very strong item that anyone can make, and it counts as 500 when it is used in another recipe.
+
+In survival, nothing shows these numbers, and the server ignores a changed game that asks for them or sends them. But
+anyone who runs their own world can use creative mode there. To switch choosing off for everyone, start the workshop
+with `ALLOW_CREATIVE_CHOICES=no`.
+
+## The Book of Inventions
+
+Craft a book and a crafting table together. Hold it and use it to see everything that you invented, with the picture,
+the description and the recipe. It always lists the inventions of the player who opens it, so nobody learns your recipes
+by taking your book. It knows what you invented since this version of the mod, in all worlds on the same computer or server.
+
+The list is in `config/inventionmod-invented-recipes.json` on the computer that runs the world. Whoever has that computer
+can read everyone's recipes there.
+
 ## Secrets
 
 Only the player who invents something is told about it. Other players find out when they see it, and have to work out
@@ -180,6 +222,7 @@ These environment variables change the workshop:
 | `WORKSHOP_HOST` | Use `0.0.0.0` to let other computers in | `127.0.0.1` |
 | `PORT` | | `8787` |
 | `WORKSHOP_CODE_FOLDER` | Where Minecraft's code is kept for the AI. It can be deleted, and comes back | `minecraftCode` |
+| `ALLOW_CREATIVE_CHOICES` | `no` ignores what players choose in creative mode | `yes` |
 | `INVENTIONS_PER_DAY` | Most inventions and repairs a day, for everyone together | `200` |
 | `INVENTIONS_PER_DAY_FOR_ONE_ADDRESS` | The same, for one internet address | `30` |
 

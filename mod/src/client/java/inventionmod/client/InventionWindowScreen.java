@@ -35,12 +35,7 @@ public class InventionWindowScreen extends AbstractContainerScreen<InventionWind
 	private static final int TITLE_HEIGHT = 18;
 	private static final int BOTTOM_EDGE = 7;
 	private static final int INVENTORY_HEIGHT = 76;
-	private static final int DARK_TEXT = 0xFF404040;
 	private static final int WHITE = 0xFFFFFFFF;
-	private static final int BLACK = 0xFF000000;
-	private static final int BACKGROUND = 0xFFC6C6C6;
-	private static final int LIGHT_EDGE = 0xFFFFFFFF;
-	private static final int DARK_EDGE = 0xFF555555;
 
 	private WindowLayout layout;
 	private final Map<String, EditBox> inputs = new HashMap<>();
@@ -199,23 +194,17 @@ public class InventionWindowScreen extends AbstractContainerScreen<InventionWind
 	}
 
 	private static void drawPanel(GuiGraphicsExtractor graphics, int left, int top, int height) {
-		int right = left + WINDOW_WIDTH;
-		int bottom = top + height;
-		graphics.fill(left + 1, top, right - 1, bottom, BLACK);
-		graphics.fill(left, top + 1, right, bottom - 1, BLACK);
-		graphics.fill(left + 1, top + 1, right - 1, bottom - 1, DARK_EDGE);
-		graphics.fill(left + 1, top + 1, right - 3, bottom - 3, LIGHT_EDGE);
-		graphics.fill(left + 3, top + 3, right - 3, bottom - 3, BACKGROUND);
+		Panels.draw(graphics, left, top, WINDOW_WIDTH, height);
 	}
 
 	@Override
 	protected void extractLabels(GuiGraphicsExtractor graphics) {
 		graphics.pose().pushMatrix();
 		graphics.pose().translate(-leftPos, -topPos);
-		graphics.text(font, title, panelLeft + InventionWindowMenu.LEFT, panelTop + 6, DARK_TEXT, false);
+		graphics.text(font, title, panelLeft + InventionWindowMenu.LEFT, panelTop + 6, Panels.DARK_TEXT, false);
 		if (menu.storageSlots() > 0) {
 			int storageHeight = InventionWindowMenu.storageRows(menu.storageSlots()) * InventionWindowMenu.SLOT_SIZE;
-			graphics.text(font, playerInventoryTitle, leftPos + InventionWindowMenu.LEFT, topPos + storageHeight + 3, DARK_TEXT, false);
+			graphics.text(font, playerInventoryTitle, leftPos + InventionWindowMenu.LEFT, topPos + storageHeight + 3, Panels.DARK_TEXT, false);
 		}
 		for (Place place : layout.places()) {
 			drawElement(graphics, place);
@@ -238,7 +227,7 @@ public class InventionWindowScreen extends AbstractContainerScreen<InventionWind
 	private void drawText(GuiGraphicsExtractor graphics, Place place) {
 		int y = top(place);
 		for (FormattedCharSequence line : font.split(textOf(place.element()), place.width())) {
-			graphics.text(font, line, left(place), y, DARK_TEXT, false);
+			graphics.text(font, line, left(place), y, Panels.DARK_TEXT, false);
 			y += WindowLayout.LINE_HEIGHT;
 		}
 	}
@@ -249,7 +238,7 @@ public class InventionWindowScreen extends AbstractContainerScreen<InventionWind
 		int top = top(place);
 		int filledWidth = (int) Math.round((place.width() - 2) * Math.clamp(element.filled, 0, 1));
 		int color = element.color.isEmpty() ? 0xFF30A030 : InventionTextures.parseColor(element.color);
-		graphics.fill(left, top, left + place.width(), top + place.height(), DARK_TEXT);
+		graphics.fill(left, top, left + place.width(), top + place.height(), Panels.DARK_TEXT);
 		if (filledWidth > 0) {
 			graphics.fill(left + 1, top + 1, left + 1 + filledWidth, top + place.height() - 1, color);
 		}

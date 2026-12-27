@@ -58,6 +58,7 @@ import inventionmod.invention.Invention;
 import inventionmod.invention.InventionLibrary;
 import inventionmod.item.InventionStacks;
 import inventionmod.network.InventionPackets.InventRequest;
+import inventionmod.table.AxisChoices;
 import inventionmod.table.InventingCost;
 import inventionmod.table.InventingMenu;
 import inventionmod.workshop.InventionServer;
@@ -65,7 +66,7 @@ import inventionmod.client.InventingScreen;
 
 /** Plays through inventing three things in the real game. It needs workshop/demoWorkshop.py to be running. */
 public class InventingTest implements FabricClientGameTest {
-	private static final Item NOTHING = Items.AIR;
+	static final Item NOTHING = Items.AIR;
 	private static final int SECONDS_20 = 400;
 	private static final int DIAMONDS_IN_SLOT = 8;
 	private static final int LEVELS = 30;
@@ -235,7 +236,7 @@ public class InventingTest implements FabricClientGameTest {
 		context.takeScreenshot("inventing_table_one_item");
 		// A changed game could still ask, so the server has to refuse as well.
 		context.runOnClient(client -> ClientPlayNetworking.send(
-				new InventRequest(client.player.containerMenu.containerId, "minecraft:feather")));
+				new InventRequest(client.player.containerMenu.containerId, "minecraft:feather", AxisChoices.AUTOMATIC)));
 		context.waitFor(client -> chatMessages.stream().anyMatch(message -> message.contains("At least two slots")), SECONDS_20);
 		check(levels(server, connection) == LEVELS, "A refused request should not cost levels");
 
@@ -545,12 +546,12 @@ public class InventingTest implements FabricClientGameTest {
 		check(isHidden && !hasStats, "The details should be hidden " + place + ", but are " + stack.getComponents());
 	}
 
-	private static boolean isButtonVisible(ClientGameTestContext context) {
+	static boolean isButtonVisible(ClientGameTestContext context) {
 		return context.computeOnClient(client -> Screens.getWidgets(client.gui.screen()).stream()
 				.anyMatch(widget -> widget.isVisible() && widget.getMessage().getString().startsWith("Invent")));
 	}
 
-	private static boolean isButtonReady(ClientGameTestContext context) {
+	static boolean isButtonReady(ClientGameTestContext context) {
 		return isButtonVisible(context) && context.computeOnClient(client -> Screens.getWidgets(client.gui.screen()).stream()
 				.anyMatch(widget -> widget.active && widget.getMessage().getString().equals("Invent!")));
 	}
@@ -560,7 +561,7 @@ public class InventingTest implements FabricClientGameTest {
 	}
 
 	/** Opens a crafting table and fills its grid, starting at the top left. */
-	private static void openGrid(TestServerContext server, TestServerConnection connection, Item... items) {
+	static void openGrid(TestServerContext server, TestServerConnection connection, Item... items) {
 		server.runOnServer(minecraftServer -> {
 			ServerPlayer player = connection.getServerPlayer();
 			ContainerLevelAccess access = ContainerLevelAccess.create(player.level(), player.blockPosition());
@@ -608,7 +609,7 @@ public class InventingTest implements FabricClientGameTest {
 		check(isRight, "Expected " + times + " payments " + moment + ", but there are " + diamonds + " diamonds and " + levels + " levels");
 	}
 
-	private static void fillGrid(TestServerContext server, TestServerConnection connection, Item... items) {
+	static void fillGrid(TestServerContext server, TestServerConnection connection, Item... items) {
 		server.runOnServer(minecraftServer -> {
 			AbstractCraftingMenu menu = (AbstractCraftingMenu) connection.getServerPlayer().containerMenu;
 			for (int slot = 0; slot < menu.getInputGridSlots().size(); slot++) {
@@ -618,7 +619,7 @@ public class InventingTest implements FabricClientGameTest {
 		});
 	}
 
-	private static void waitForResult(ClientGameTestContext context, String name) {
+	static void waitForResult(ClientGameTestContext context, String name) {
 		context.waitFor(client -> {
 			if (client.player.containerMenu instanceof AbstractCraftingMenu menu) {
 				return menu.getResultSlot().getItem().getHoverName().getString().equals(name);
@@ -646,7 +647,7 @@ public class InventingTest implements FabricClientGameTest {
 		context.waitTicks(10);
 	}
 
-	private static void check(boolean isTrue, String problem) {
+	static void check(boolean isTrue, String problem) {
 		if (!isTrue) {
 			throw new AssertionError(problem);
 		}

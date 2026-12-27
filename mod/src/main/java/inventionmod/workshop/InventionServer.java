@@ -46,6 +46,7 @@ import inventionmod.network.InventionPackets.InventRequest;
 import inventionmod.network.InventionPackets.InventionInfo;
 import inventionmod.network.InventionPackets.InventionQuestion;
 import inventionmod.screen.ScreenEffects;
+import inventionmod.table.AxisChoices;
 import inventionmod.table.InventingCost;
 import inventionmod.table.InventingMenu;
 
@@ -85,8 +86,13 @@ public class InventionServer {
 		return cost;
 	}
 
+	static WorkshopConnection workshop() {
+		return workshop;
+	}
+
 	public static void register() {
 		PaidInvention.register();
+		CreativeAxes.register();
 		ServerLifecycleEvents.SERVER_STARTING.register(InventionServer::start);
 		ServerLifecycleEvents.SERVER_STARTED.register(CodeRunner::startServer);
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> CodeRunner.stopServer());
@@ -318,7 +324,9 @@ public class InventionServer {
 				listIngredients(input), menu.takePayment(player), paidLevels);
 		paidInvention.rememberFor(player);
 		WAITING_REQUESTS.add(waiting);
-		askWorkshop(server, waiting, paidInvention, 1, true);
+		// A changed game could send choices in survival too.
+		AxisChoices choices = player.isCreative() ? request.choices() : AxisChoices.AUTOMATIC;
+		askWorkshop(server, waiting, paidInvention, choices, 1, true);
 	}
 
 	private static void refuse(ServerPlayer player, InventRequest request, CraftingInput input, Component problem) {
@@ -331,7 +339,7 @@ public class InventionServer {
 		for (PaidInvention paidInvention : PaidInvention.listOf(player)) {
 			WaitingRequest waiting = new WaitingRequest(player.getUUID(), paidInvention.recipeKey());
 			if (WAITING_REQUESTS.add(waiting)) {
-				askWorkshop(player.level().getServer(), waiting, paidInvention, 1, false);
+				askWorkshop(player.level().getServer(), waiting, paidInvention, AxisChoices.AUTOMATIC, 1, false);
 			}
 		}
 	}
@@ -350,8 +358,8 @@ public class InventionServer {
 	 * If a new request is answered right away, then the recipe already existed and costs nothing.
 	 */
 	private static void askWorkshop(MinecraftServer server, WaitingRequest waiting, PaidInvention paidInvention,
-			int questionNumber, boolean isNewRequest) {
-		workshop.requestInvention(paidInvention.recipe()).whenCompleteAsync((answer, problem) -> {
+			AxisChoices choices, int questionNumber, boolean isNewRequest) {
+		workshop.requestInvention(paidInvention.recipe(), choices).whenCompleteAsync((answer, problem) -> {
 			// The world may have been closed in the meantime. The workshop still finishes the invention.
 			if (!WAITING_REQUESTS.contains(waiting) || !server.isRunning()) {
 				return;
@@ -366,10 +374,10 @@ public class InventionServer {
 					return;
 				}
 				boolean existedAlready = isNewRequest && questionNumber == 1;
-				succeed(server, waiting, paidInvention, answer.invention.definition, existedAlready);
+				succeed(server, waiting, paidInvention, answer.invention, existedAlready);
 			} else if (answer.status.equals("inventing") && questionNumber < MOST_QUESTIONS) {
 				CompletableFuture.delayedExecutor(SECONDS_BETWEEN_QUESTIONS, TimeUnit.SECONDS, server)
-						.execute(() -> askWorkshop(server, waiting, paidInvention, questionNumber + 1, isNewRequest));
+						.execute(() -> askWorkshop(server, waiting, paidInvention, choices, questionNumber + 1, isNewRequest));
 			} else {
 				failAndPayBack(server, waiting, paidInvention, Component.literal(answer.message));
 			}
@@ -378,7 +386,7 @@ public class InventionServer {
 
 	/** Only the inventor hears about it. Everyone else has to see it being used, and find out how it is made. */
 	private static void succeed(MinecraftServer server, WaitingRequest waiting, PaidInvention paidInvention,
-			Invention.Definition definition, boolean existedAlready) {
+			Invention invention, boolean existedAlready) {
 		ServerPlayer player = stopWaiting(server, waiting, paidInvention);
 		if (player == null) {
 			return;
@@ -387,7 +395,10 @@ public class InventionServer {
 			paidInvention.payBack(player);
 			player.sendSystemMessage(Component.translatable("inventionmod.known"));
 		} else {
-			player.sendSystemMessage(Component.translatable("inventionmod.invented", definition.name, KeyNames.fillIn(definition.description)));
+			InventedRecipes.remember(player.getUUID(), invention.id, paidInvention.recipe());
+			player.sendSystemMessage(Component.translatable("inventionmod.invented",
+					invention.definition.name, KeyNames.fillIn(invention.definition.description)));
+			CreativeAxes.tellInventor(player, waiting.recipeKey(), paidInvention.recipe());
 		}
 	}
 

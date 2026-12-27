@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.Button;
@@ -20,6 +21,7 @@ import net.minecraft.world.item.Items;
 import org.jspecify.annotations.Nullable;
 
 import inventionmod.invention.RecipeShape;
+import inventionmod.network.AxisPackets.AxesInfo;
 import inventionmod.network.InventionPackets.InventRequest;
 import inventionmod.table.InventingCost;
 import inventionmod.table.InventingMenu;
@@ -39,6 +41,7 @@ public class InventingScreen extends AbstractRecipeBookScreen<InventingMenu> {
 	private static final Set<String> WAITING_RECIPES = new HashSet<>();
 
 	private Button inventButton;
+	private AxesPanel axesPanel;
 	private @Nullable Component shownTooltip;
 	private int ticksWithoutResult;
 
@@ -48,6 +51,9 @@ public class InventingScreen extends AbstractRecipeBookScreen<InventingMenu> {
 
 	public static void finishWaiting(String recipeKey) {
 		WAITING_RECIPES.remove(recipeKey);
+		if (Minecraft.getInstance().gui.screen() instanceof InventingScreen screen) {
+			screen.axesPanel.askAgain();
+		}
 	}
 
 	public static void stopWaiting() {
@@ -63,7 +69,23 @@ public class InventingScreen extends AbstractRecipeBookScreen<InventingMenu> {
 				Button.builder(Component.translatable("inventionmod.button.invent"), button -> askForInvention())
 						.size(52, 16)
 						.build());
+		axesPanel = new AxesPanel(font, this::addRenderableWidget);
 		updateButton();
+		placeAxesPanel();
+	}
+
+	/** Opening Minecraft's own recipe book moves the window, so this has to follow. */
+	private void placeAxesPanel() {
+		axesPanel.place(leftPos + imageWidth, topPos, width);
+	}
+
+	static void receiveAxes(AxesInfo info) {
+		AxesPanel.receive(info);
+	}
+
+	@Override
+	protected boolean hasClickedOutside(double x, double y) {
+		return !axesPanel.contains(x, y) && super.hasClickedOutside(x, y);
 	}
 
 	@Override
@@ -75,11 +97,13 @@ public class InventingScreen extends AbstractRecipeBookScreen<InventingMenu> {
 	public void containerTick() {
 		super.containerTick();
 		ticksWithoutResult = makesNothing() ? ticksWithoutResult + 1 : 0;
+		axesPanel.askAbout(menu.containerId, currentRecipeKey(), hasIngredients());
 	}
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics) {
 		updateButton();
+		placeAxesPanel();
 		super.extractRenderState(graphics);
 	}
 
@@ -95,6 +119,7 @@ public class InventingScreen extends AbstractRecipeBookScreen<InventingMenu> {
 		if (isEmpty && menu.cost().item() == Items.DIAMOND) {
 			graphics.blitSprite(GuiPipeline.TEXTURED, DIAMOND_OUTLINE, slotX, slotY, 16, 16);
 		}
+		axesPanel.draw(graphics);
 	}
 
 	@Override
@@ -112,7 +137,7 @@ public class InventingScreen extends AbstractRecipeBookScreen<InventingMenu> {
 	private void askForInvention() {
 		String recipeKey = currentRecipeKey();
 		WAITING_RECIPES.add(recipeKey);
-		ClientPlayNetworking.send(new InventRequest(menu.containerId, recipeKey));
+		ClientPlayNetworking.send(new InventRequest(menu.containerId, recipeKey, AxesPanel.choices()));
 	}
 
 	private String currentRecipeKey() {
@@ -120,8 +145,11 @@ public class InventingScreen extends AbstractRecipeBookScreen<InventingMenu> {
 	}
 
 	private boolean makesNothing() {
-		boolean hasIngredients = menu.getInputGridSlots().stream().anyMatch(Slot::hasItem);
-		return hasIngredients && !menu.getResultSlot().hasItem();
+		return hasIngredients() && !menu.getResultSlot().hasItem();
+	}
+
+	private boolean hasIngredients() {
+		return menu.getInputGridSlots().stream().anyMatch(Slot::hasItem);
 	}
 
 	private void updateButton() {

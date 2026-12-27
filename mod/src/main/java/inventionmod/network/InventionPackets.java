@@ -11,11 +11,12 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import inventionmod.InventionMod;
 import inventionmod.invention.Invention;
 import inventionmod.invention.InventionView;
+import inventionmod.table.AxisChoices;
 
 /** The messages between a player's game and the game server. */
 public class InventionPackets {
 	private static final Gson GSON = new Gson();
-	private static final StreamCodec<ByteBuf, String> RECIPE_KEY = ByteBufCodecs.stringUtf8(2_000);
+	static final StreamCodec<ByteBuf, String> RECIPE_KEY = ByteBufCodecs.stringUtf8(2_000);
 
 	public static void register() {
 		PayloadTypeRegistry.serverboundPlay().register(InventRequest.TYPE, InventRequest.CODEC);
@@ -25,12 +26,13 @@ public class InventionPackets {
 	}
 
 	/** The player pressed Invent. The server looks at the grid itself, and only repeats the recipe key in its answer. */
-	public record InventRequest(int containerId, String recipeKey) implements CustomPacketPayload {
+	public record InventRequest(int containerId, String recipeKey, AxisChoices choices) implements CustomPacketPayload {
 		public static final Type<InventRequest> TYPE = new Type<>(InventionMod.id("invent_request"));
 		public static final StreamCodec<RegistryFriendlyByteBuf, InventRequest> CODEC =
 				StreamCodec.composite(
 						ByteBufCodecs.VAR_INT, InventRequest::containerId,
 						RECIPE_KEY, InventRequest::recipeKey,
+						AxisChoices.CODEC, InventRequest::choices,
 						InventRequest::new);
 
 		@Override

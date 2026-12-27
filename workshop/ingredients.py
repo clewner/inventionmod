@@ -3,7 +3,7 @@
 from rarity import combineScores
 
 inventionPrefix = "inventionmod:invention/"
-# For an earlier invention that was removed, so that its recipe is not known any more.
+# For an earlier invention that was removed or forgotten, so that its recipe is not known any more.
 scoreOfLostRecipe = 20
 strengthNames = [
     "attackDamage", "attackSpeed", "miningSpeed", "wearSlot", "armorPoints", "armorToughness", "knockbackResistance",
@@ -84,8 +84,19 @@ class IngredientBook:
         invention = self.findInvention(item)
         if invention is not None:
             return self.scoreInvention(invention)
+        if item.startswith(inventionPrefix):
+            # It is from before the workshop started fresh.
+            return scoreOfLostRecipe
         score = self.minecraftItems.findScore(item)
         return self.guessScore(item) if score is None else score
+
+    def scoreWithoutGuessing(self, items):
+        """The score of a recipe before luck, or None if Claude would have to guess an item first."""
+        for item in items:
+            isKnown = item.startswith(inventionPrefix) or self.minecraftItems.findScore(item) is not None
+            if not isKnown and self.recipeBook.findGuessedScore(item) is None:
+                return None
+        return round(combineScores(self.listScores(items)), 1)
 
     def listScores(self, items):
         return [self.scoreItem(item) for item in items]

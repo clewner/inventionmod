@@ -23,6 +23,7 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 
 import inventionmod.block.InventedBlock;
 import inventionmod.block.InventedBlockEntity;
+import inventionmod.book.InventionBookItem;
 import inventionmod.entity.InventedEntity;
 import inventionmod.invention.InventedRecipe;
 import inventionmod.item.InventedItem;
@@ -81,6 +82,9 @@ public class ModContent {
 	public static final BlockItem INVENTING_TABLE_ITEM = new BlockItem(INVENTING_TABLE,
 			new Item.Properties().setId(INVENTING_TABLE_ITEM_KEY).useBlockDescriptionPrefix());
 
+	private static final ResourceKey<Item> BOOK_KEY = ResourceKey.create(Registries.ITEM, InventionMod.id("invention_book"));
+	public static final InventionBookItem BOOK = new InventionBookItem(new Item.Properties().setId(BOOK_KEY).stacksTo(1));
+
 	public static final ExtendedMenuType<InventingMenu, InventingCost> INVENTING_MENU =
 			new ExtendedMenuType<>(InventingMenu::new, InventingCost.CODEC);
 
@@ -96,10 +100,11 @@ public class ModContent {
 		Registry.register(BuiltInRegistries.ENTITY_TYPE, ENTITY_KEY, ENTITY);
 		Registry.register(BuiltInRegistries.BLOCK, InventionMod.id("inventing_table"), INVENTING_TABLE);
 		Registry.register(BuiltInRegistries.ITEM, INVENTING_TABLE_ITEM_KEY, INVENTING_TABLE_ITEM);
+		Registry.register(BuiltInRegistries.ITEM, BOOK_KEY, BOOK);
 		Registry.register(BuiltInRegistries.MENU, InventionMod.id("inventing_table"), INVENTING_MENU);
 		Registry.register(BuiltInRegistries.MENU, InventionMod.id("window"), WINDOW_MENU);
 		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS)
-				.register(output -> output.insertAfter(Items.CRAFTING_TABLE, INVENTING_TABLE_ITEM));
+				.register(output -> output.insertAfter(Items.CRAFTING_TABLE, INVENTING_TABLE_ITEM, BOOK));
 		Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, InventionMod.id("invented"), InventedRecipe.SERIALIZER);
 	}
 }
