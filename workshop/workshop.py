@@ -8,12 +8,14 @@ import uuid
 
 from flask import Flask, jsonify, request
 
+from ingredients import IngredientBook, listFilledSlots
+from rarity import MinecraftItems
 from recipe import hasEnoughIngredients, isValidRecipe, makeRecipeFingerprint, makeRecipeKey
+from rolls import rollNumbers
 
 logger = logging.getLogger("workshop")
 highestRepairCount = 3
 changesPerPage = 100
-inventionPrefix = "inventionmod:invention/"
 
 
 def hideRecipe(invention):
@@ -37,6 +39,7 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
     application = Flask(__name__)
     application.config["MAX_CONTENT_LENGTH"] = 16 * 1024
 
+    ingredientBook = IngredientBook(recipeBook, MinecraftItems(), inventor)
     lock = threading.Lock()
     recipesInProgress = set()
     repairsInProgress = set()
@@ -50,22 +53,16 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
         }
         return recipeBook.tryToUse(today, limits)
 
-    def findInventedIngredients(recipe):
-        """An invention can be an ingredient too, and the inventor needs to know what it is."""
-        ingredients = {}
-        for row in recipe:
-            for item in row:
-                if item.startswith(inventionPrefix):
-                    invention = recipeBook.findById(item.removeprefix(inventionPrefix))
-                    if invention is not None:
-                        definition = invention["definition"]
-                        ingredients[item] = f"{definition['name']}: {definition['description']}"
-        return ingredients
-
     def inventInBackground(recipeKey, recipe):
         try:
-            definition = inventor.invent(recipe, findInventedIngredients(recipe))
-            recipeBook.add(recipeKey, uuid.uuid4().hex[:12], definition)
+            items = listFilledSlots(recipe)
+            rolls = rollNumbers(ingredientBook.scoreItems(items))
+            ingredients = ingredientBook.describe(items)
+            rolls["ideas"], rolls["chosenIdea"] = inventor.findIdea(recipe, ingredients, rolls)
+            definition = inventor.build(recipe, ingredients, rolls)
+            inventionId = uuid.uuid4().hex[:12]
+            recipeBook.addRolls(inventionId, rolls)
+            recipeBook.add(recipeKey, inventionId, definition)
         except Exception:
             logger.exception("Could not invent %s", recipeKey)
             with lock:

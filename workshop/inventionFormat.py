@@ -2,6 +2,8 @@
 
 import re
 
+from balance import impactLevels
+
 textureSize = 16
 overlaySize = 32
 
@@ -133,6 +135,8 @@ inventionSchema = makeObject({
     "miningSpeed": number,
     "wearSlot": {"type": "string", "enum": wearSlots},
     "armorPoints": number,
+    "armorToughness": number,
+    "knockbackResistance": number,
     "food": makeOptional(foodSchema),
     "itemTexture": text,
     "textures": texturesSchema,
@@ -143,6 +147,12 @@ inventionSchema = makeObject({
     "script": text,
     "code": text,
 })
+
+ideaSchema = makeObject({"name": text, "whatItDoes": text})
+ideasSchema = makeObject({"ideas": {"type": "array", "items": ideaSchema}})
+impactNames = [str(level) for level in impactLevels]
+impactsSchema = makeObject({"impacts": {"type": "array", "items": {"type": "string", "enum": impactNames}}})
+scoreSchema = makeObject({"score": integer})
 
 artReviewSchema = makeObject({
     "looksGood": boolean,
@@ -318,6 +328,9 @@ def findProblems(invention):
     problems += findRangeProblem("attackSpeed", invention["attackSpeed"], 0.3, 4)
     problems += findRangeProblem("miningSpeed", invention["miningSpeed"], 1, 15)
     problems += findRangeProblem("armorPoints", invention["armorPoints"], 0, 10)
+    # Inventions from before these existed do not have them.
+    problems += findRangeProblem("armorToughness", invention.get("armorToughness", 0), 0, 5)
+    problems += findRangeProblem("knockbackResistance", invention.get("knockbackResistance", 0), 0, 0.5)
 
     # Inventions from before windows have no storage.
     storageSlots = invention.get("storageSlots", 0)

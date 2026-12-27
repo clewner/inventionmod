@@ -19,7 +19,15 @@ class DemoInventor:
     def __init__(self, codeLab):
         self.codeLab = codeLab
 
-    def invent(self, recipe, inventedIngredients):
+    def findIdea(self, recipe, ingredients, rolls):
+        print("The dice say:", rolls, flush=True)
+        idea = {"name": "Demo", "whatItDoes": "The demo always makes the same things."}
+        return [idea], idea
+
+    def guessScore(self, item):
+        return 20
+
+    def build(self, recipe, ingredients, rolls):
         time.sleep(2)
         if any("minecraft:rotten_flesh" in row for row in recipe):
             raise RuntimeError("Nobody wants this.")

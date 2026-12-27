@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from artRenderer import drawOverlay, drawTexture, sheetAsBase64
+from balance import impactLevels, weirdnessLevels
 from bodyRenderer import drawBodies
 from demoInventions import (
     blastTotem,
@@ -22,9 +23,14 @@ from demoInventions import (
 from giveBodies import giveBodies
 from improveInvention import findByName, improveInvention
 from inventionFormat import findProblems
+from ingredients import listFilledSlots, readRecipeKey
 from inventor import Inventor, InventingFailed, applyArtReview, applyNewBodies, highestAttemptCount
+from listInventions import describeInvention
+from rarity import MinecraftItems, findPower, scoreRecipe
 from recipe import isValidRecipe, makeRecipeFingerprint, makeRecipeKey
 from recipeBook import RecipeBook
+from rolls import limitImpact
+from strength import findStrengthProblems
 from workshop import createWorkshop
 
 paddle = {
@@ -42,6 +48,8 @@ paddle = {
     "miningSpeed": 1,
     "wearSlot": "none",
     "armorPoints": 0,
+    "armorToughness": 0,
+    "knockbackResistance": 0,
     "food": None,
     "itemTexture": "paddle",
     "textures": [{"id": "paddle", "palette": [{"symbol": "a", "color": "#b8945f"}], "rows": ["a" * 8 + "." * 8] * 16}],
@@ -57,10 +65,19 @@ planksAndStick = [["#minecraft:planks", "", "minecraft:stick"], ["#minecraft:pla
 class FakeInventor:
     def __init__(self):
         self.inventCount = 0
+        self.guessCount = 0
         self.shouldFail = False
 
-    def invent(self, recipe, inventedIngredients):
-        self.inventedIngredients = inventedIngredients
+    def findIdea(self, recipe, ingredients, rolls):
+        self.ingredients = ingredients
+        idea = {"name": "Paddle", "whatItDoes": "It paddles."}
+        return [idea], idea
+
+    def guessScore(self, item):
+        self.guessCount += 1
+        return 55
+
+    def build(self, recipe, ingredients, rolls):
         self.inventCount += 1
         time.sleep(0.1)
         if self.shouldFail:
@@ -122,7 +139,27 @@ class WorkshopTest(unittest.TestCase):
         invention = self.requestUntilDone(planksAndStick)["invention"]
         ingredient = f"inventionmod:invention/{invention['id']}"
         self.requestUntilDone([[ingredient, ingredient]])
-        self.assertIn(paddle["name"], self.inventor.inventedIngredients[ingredient])
+        self.assertEqual(paddle["name"], self.inventor.ingredients[ingredient]["earlierInvention"])
+        self.assertEqual({"attackDamage": 2, "attackSpeed": 1.6, "durability": 60}, self.inventor.ingredients[ingredient]["stats"])
+
+    def testDiceAreKeptInTheWorkshop(self):
+        invention = self.requestUntilDone([["minecraft:diamond", "minecraft:dirt"]])["invention"]
+        rolls = self.recipeBook.findRolls(invention["id"])
+        self.assertEqual((50, 3), (rolls["score"], rolls["power"]))
+        self.assertIn("picked: Paddle", describeInvention(self.recipeBook.findById(invention["id"]), rolls))
+        self.assertNotIn("weirdness", str(self.client.get("/inventions?after=0").get_json()))
+
+        # An invention is as rare as its recipe, also if it is from before there were dice.
+        self.recipeBook.add("minecraft:diamond,minecraft:dirt,minecraft:dirt", "oldone", copy.deepcopy(paddle))
+        for inventionId in [invention["id"], "oldone"]:
+            newer = self.requestUntilDone([[f"inventionmod:invention/{inventionId}", "minecraft:sand"]])["invention"]
+            self.assertEqual(50, self.recipeBook.findRolls(newer["id"])["score"])
+
+    def testUnknownItemsAreGuessedOnce(self):
+        first = self.requestUntilDone([["othermod:ruby", "minecraft:stick"]])["invention"]
+        self.requestUntilDone([["othermod:ruby", "othermod:ruby"]])
+        self.assertEqual(1, self.inventor.guessCount)
+        self.assertEqual(55, self.recipeBook.findRolls(first["id"])["score"])
 
     def testRecipesStaySecret(self):
         answer = self.requestUntilDone(planksAndStick)
@@ -143,7 +180,7 @@ class WorkshopTest(unittest.TestCase):
 
     def testCodeStaysInTheWorkshop(self):
         withCode = {**paddle, "code": "public class Code {}", "compiledCode": {"inventionmod/invented/Code": "AAAA"}}
-        self.inventor.invent = lambda recipe, inventedIngredients: copy.deepcopy(withCode)
+        self.inventor.build = lambda recipe, ingredients, rolls: copy.deepcopy(withCode)
         definition = self.requestUntilDone(planksAndStick)["invention"]["definition"]
         self.assertNotIn("code", definition)
         self.assertIn("compiledCode", definition)
@@ -210,9 +247,10 @@ class CodeInventorTest(unittest.TestCase):
         # No connection to Claude is needed here, because the answers are already known.
         self.inventor = Inventor.__new__(Inventor)
         self.inventor.codeLab = FakeCodeLab()
+        self.inventor.guideText = "The guide."
         self.inventor.sendMessages = self.answerQuestion
 
-    def answerQuestion(self, messages, schema):
+    def answerQuestion(self, messages, schema, systemText, tools):
         self.questions.append(copy.deepcopy(messages[-1]))
         return self.answers.pop(0)
 
@@ -239,6 +277,86 @@ class CodeInventorTest(unittest.TestCase):
         self.answers = [self.makeTextAnswer({**paddle, "code": "wrong"}) for attempt in range(highestAttemptCount)]
         with self.assertRaises(InventingFailed):
             self.inventor.askUntilUsable([{"role": "user", "content": "Invent this."}])
+
+
+    def testIdeasThatMatterTooMuchAreReplaced(self):
+        firstIdeas = [{"name": f"First {number}", "whatItDoes": "Something."} for number in range(5)]
+        newIdeas = [{"name": f"New {number}", "whatItDoes": "Something else."} for number in range(2)]
+        self.answers = [
+            self.makeTextAnswer({"ideas": firstIdeas}),
+            self.makeTextAnswer({"impacts": ["2", "3", "1", "material", "2"]}),
+            self.makeTextAnswer({"ideas": newIdeas}),
+            self.makeTextAnswer({"impacts": ["2", "1"]}),
+        ]
+        rolls = {"score": 20, "power": 2, "weirdness": 3, "impact": 2}
+        ideas, chosenIdea = self.inventor.findIdea(planksAndStick, {}, rolls)
+        self.assertEqual(["First 0", "First 2", "First 4", "New 0", "New 1"], [idea["name"] for idea in ideas])
+        self.assertIn(chosenIdea, ideas)
+        self.assertIn("First 1, First 3", self.questions[2]["content"])
+        # The judge must not know what was wanted.
+        self.assertNotIn("weirdness", str(self.questions[1]).lower())
+
+    def testInventionsThatAreTooStrongAreCorrected(self):
+        self.answers = [
+            self.makeTextAnswer({**paddle, "code": "", "attackDamage": 15}),
+            self.makeTextAnswer({**paddle, "code": ""}),
+        ]
+        invention = self.inventor.askUntilUsable([{"role": "user", "content": "Invent this."}], 2)
+        self.assertIn("attackDamage is 15", self.questions[1]["content"])
+        self.assertEqual(2, invention["attackDamage"])
+
+
+class RarityTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.minecraftItems = MinecraftItems()
+
+    def testEveryItemHasAScore(self):
+        self.assertEqual([], self.minecraftItems.listUnscored())
+
+    def testCraftedThingsAreAsRareAsTheirRarestIngredient(self):
+        for item, material in [
+            ("iron_pickaxe", "iron_ingot"), ("netherite_chestplate", "netherite_ingot"), ("beacon", "nether_star"),
+            ("diamond_block", "diamond"),
+        ]:
+            score = self.minecraftItems.findScore("minecraft:" + item)
+            self.assertEqual(self.minecraftItems.findScore("minecraft:" + material), score)
+        self.assertEqual(1, findPower(self.minecraftItems.findScore("#minecraft:planks")))
+        self.assertIsNone(self.minecraftItems.findScore("othermod:ruby"))
+
+    def testRecipesWithSeveralIngredients(self):
+        self.assertEqual(30, scoreRecipe([20] * 9))
+        self.assertEqual(50, scoreRecipe([50] + [1] * 8))
+        self.assertEqual(100, scoreRecipe([100] * 9))
+
+    def testNetheriteArmorIsFullyKnown(self):
+        stats = self.minecraftItems.findStats("minecraft:netherite_chestplate")
+        self.assertEqual((8, 3, 0.1), (stats["armorPoints"], stats["armorToughness"], stats["knockbackResistance"]))
+
+    def testNormalGearFitsItsPower(self):
+        for item, facts in self.minecraftItems.items.items():
+            stats = facts["stats"]
+            if stats.get("wearSlot") == "body" or "golden_" in item or "attackDamage" not in stats and "armorPoints" not in stats:
+                continue
+            gear = {
+                "attackDamage": 0, "attackSpeed": 4, "miningSpeed": 1, "durability": 0, "wearSlot": "none",
+                "armorPoints": 0, "armorToughness": 0, "knockbackResistance": 0, **stats,
+            }
+            power = findPower(self.minecraftItems.findScore(item))
+            self.assertEqual([], findStrengthProblems(gear, power), item)
+
+    def testChancesAddUp(self):
+        for levels in [weirdnessLevels, impactLevels]:
+            self.assertEqual(100, sum(chance for chance, meaning in levels.values()))
+
+    def testImpactIsLimitedByPower(self):
+        self.assertEqual(2, limitImpact(5, 1))
+        self.assertEqual(5, limitImpact(5, 4))
+        self.assertEqual("material", limitImpact("material", 1))
+
+    def testRecipeKeyCanBeReadAgain(self):
+        recipe = [["minecraft:stick", "", "inventionmod:invention/abc"], ["", "othermod:a/b", "#minecraft:logs"]]
+        self.assertEqual(sorted(listFilledSlots(recipe)), sorted(readRecipeKey(makeRecipeKey(recipe))))
 
 
 class FormatTest(unittest.TestCase):

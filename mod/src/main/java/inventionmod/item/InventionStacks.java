@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -11,6 +12,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.EquipmentSlotGroup;
+import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.food.FoodProperties;
@@ -127,14 +129,22 @@ public class InventionStacks {
 		EquipmentSlot wearSlot = wearSlotOf(definition);
 		if (wearSlot != null) {
 			stack.set(DataComponents.EQUIPPABLE, Equippable.builder(wearSlot).build());
-			if (definition.armorPoints > 0) {
-				modifiers.add(Attributes.ARMOR,
-						new AttributeModifier(InventionMod.id("armor/" + wearSlot.getName()), definition.armorPoints,
-								AttributeModifier.Operation.ADD_VALUE),
-						EquipmentSlotGroup.bySlot(wearSlot));
-			}
+			addWornStrength(modifiers, Attributes.ARMOR, "armor", definition.armorPoints, wearSlot);
+			addWornStrength(modifiers, Attributes.ARMOR_TOUGHNESS, "toughness", definition.armorToughness, wearSlot);
+			addWornStrength(modifiers, Attributes.KNOCKBACK_RESISTANCE, "knockback_resistance",
+					definition.knockbackResistance, wearSlot);
 		}
 		stack.set(DataComponents.ATTRIBUTE_MODIFIERS, modifiers.build());
+	}
+
+	private static void addWornStrength(ItemAttributeModifiers.Builder modifiers, Holder<Attribute> attribute,
+			String name, double amount, EquipmentSlot wearSlot) {
+		if (amount > 0) {
+			modifiers.add(attribute,
+					new AttributeModifier(InventionMod.id(name + "/" + wearSlot.getName()), amount,
+							AttributeModifier.Operation.ADD_VALUE),
+					EquipmentSlotGroup.bySlot(wearSlot));
+		}
 	}
 
 	private static EquipmentSlot wearSlotOf(Invention.Definition definition) {

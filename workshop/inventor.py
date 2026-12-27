@@ -2,20 +2,39 @@
 
 import copy
 import json
+import random
 from pathlib import Path
 
 import anthropic
 
 from artRenderer import overlaysAsBase64, sheetAsBase64
+from balance import impactLevels, powerLevels, weirdnessLevels
 from bodyRenderer import bodiesAsBase64, hasBodies
 from codeLab import CodeLabProblem
-from inventionFormat import artReviewSchema, findProblems, inventionSchema, newBodiesSchema
+from inventionFormat import (
+    artReviewSchema,
+    findProblems,
+    ideasSchema,
+    impactsSchema,
+    inventionSchema,
+    newBodiesSchema,
+    scoreSchema,
+)
+from rarity import MinecraftItems
+from strength import describeGear, findStrengthProblems, listLimits
 
 modelName = "claude-opus-5-6"
 highestAttemptCount = 3
 highestLookupCount = 60
+ideaCount = 5
+# Ideas that matter more than they should are replaced, until this many rounds are over.
+highestThinkingCount = 3
 guideText = Path(__file__).with_name("inventorGuide.md").read_text(encoding="utf-8")
-
+ideaGuideText = Path(__file__).with_name("ideaGuide.md").read_text(encoding="utf-8")
+gearText = (
+    "\n# Normal gear\n\nThese are the exact stats of Minecraft's own weapons, tools and armor, in the same units as the "
+    "fields above. Use them only to measure how strong your invention is. They are not a list of ideas.\n\n"
+)
 
 codeTools = [
     {
@@ -90,6 +109,19 @@ overlayReviewText = (
 )
 
 
+impactJudgeText = (
+    "You judge ideas for items in a Minecraft mod. For each idea, say how much it matters, by itself and not compared to "
+    "the other ideas. How strange or how strong it is does not count, only how much it matters. These are the levels:\n\n"
+    + "\n".join(f"- {level}: {meaning}" for level, (chance, meaning) in impactLevels.items())
+)
+scoreJudgeText = (
+    "You judge how hard it is to get an item in Minecraft or one of its mods, in normal survival and in the easiest way. "
+    "0 is dirt, 8 coal, 20 iron, 30 an ender pearl, 50 a diamond, 72 netherite, 80 an elytra and 95 a nether star. "
+    "An item that is made from other things has the score of its rarest ingredient. If you do not know the item, "
+    "guess from its name."
+)
+
+
 class InventingFailed(Exception):
     pass
 
@@ -125,6 +157,35 @@ def applyNewBodies(invention, answer):
     return improved
 
 
+def isImpactTooHigh(foundImpact, wantedImpact):
+    if foundImpact == "material" or wantedImpact == "material":
+        return foundImpact != wantedImpact
+    return int(foundImpact) > int(wantedImpact)
+
+
+def describeRecipe(recipe, ingredients):
+    text = (
+        "A player put these items in the crafting grid, and no recipe exists for them. "
+        "Each inner list is one row of the grid, and an empty string is an empty slot.\n\n"
+        f"{json.dumps(recipe, indent=2)}"
+    )
+    if ingredients:
+        text += f"\n\nWhat is known about the ingredients:\n\n{json.dumps(ingredients, indent=2)}"
+    return text
+
+
+def describeRolls(rolls):
+    weirdness = weirdnessLevels[rolls["weirdness"]][1]
+    impact = impactLevels[rolls["impact"]][1]
+    power = powerLevels[rolls["power"]][1]
+    return (
+        "These numbers were set for this invention. Weirdness goes from 1 to 6, and impact and power from 1 to 5.\n\n"
+        f"- Weirdness {rolls['weirdness']}: {weirdness}.\n"
+        f"- Impact {rolls['impact']}: {impact}.\n"
+        f"- Power {rolls['power']}: {power}."
+    )
+
+
 def hideCompiledCode(invention):
     """Claude reads and writes the source. The compiled files would only be in the way."""
     return {name: value for name, value in invention.items() if name != "compiledCode"}
@@ -134,11 +195,13 @@ class Inventor:
     def __init__(self, codeLab=None):
         self.client = anthropic.Anthropic()
         self.codeLab = codeLab
+        self.guideText = self.makeGuideText()
 
-    def makeSystemText(self):
-        if self.codeLab is not None:
-            return guideText
-        return guideText + "\n# No code\n\n" + noCodeText + "\n"
+    def makeGuideText(self):
+        text = guideText + gearText + describeGear(MinecraftItems()) + "\n"
+        if self.codeLab is None:
+            text += "\n# No code\n\n" + noCodeText + "\n"
+        return text
 
     def useTool(self, name, details):
         try:
@@ -170,24 +233,36 @@ class Inventor:
         """Asks one question. Claude may look things up and compile code as often as it needs before it answers."""
         lookupCount = 0
         while True:
-            response = self.sendMessages(messages, schema)
+            tools = codeTools if self.codeLab is not None else []
+            response = self.sendMessages(messages, schema, self.guideText, tools)
             # Claude's whole answer stays in the conversation, exactly as it arrived.
             messages.append({"role": "assistant", "content": response.content})
             if response.stop_reason == "end_turn":
-                textBlocks = [block.text for block in response.content if block.type == "text"]
-                return json.loads(textBlocks[-1])
+                return self.readAnswer(response)
             if response.stop_reason != "tool_use" or lookupCount > highestLookupCount + 10:
                 raise InventingFailed(f"Claude stopped early: {response.stop_reason}")
             results, lookupCount = self.answerTools(response, lookupCount)
             messages.append({"role": "user", "content": results})
 
-    def sendMessages(self, messages, schema):
+    def readAnswer(self, response):
+        textBlocks = [block.text for block in response.content if block.type == "text"]
+        return json.loads(textBlocks[-1])
+
+    def askShortQuestion(self, messages, schema, systemText):
+        """For questions that need neither the long guide nor the tools."""
+        response = self.sendMessages(messages, schema, systemText, [])
+        messages.append({"role": "assistant", "content": response.content})
+        if response.stop_reason != "end_turn":
+            raise InventingFailed(f"Claude stopped early: {response.stop_reason}")
+        return self.readAnswer(response)
+
+    def sendMessages(self, messages, schema, systemText, tools):
         with self.client.beta.messages.stream(
             model=modelName,
             max_tokens=64000,
-            system=[{"type": "text", "text": self.makeSystemText(), "cache_control": {"type": "ephemeral"}}],
+            system=[{"type": "text", "text": systemText, "cache_control": {"type": "ephemeral"}}],
             messages=messages,
-            tools=codeTools if self.codeLab is not None else [],
+            tools=tools,
             # Every lookup sends the whole conversation again, and this makes the old part of it cheap.
             cache_control={"type": "ephemeral"},
             output_config={
@@ -211,16 +286,19 @@ class Inventor:
             invention["compiledCode"] = compiledCode
         return problems
 
-    def askUntilUsable(self, messages):
+    def askUntilUsable(self, messages, power=None):
+        """With a power, the numbers have to fit to it as well."""
         for attempt in range(highestAttemptCount):
             invention = self.askClaude(messages, inventionSchema)
             problems = findProblems(invention) + self.compileCode(invention)
+            if power is not None:
+                problems += findStrengthProblems(invention, power)
             if not problems:
                 return invention
             problemList = "\n".join(f"- {problem}" for problem in problems)
             messages.append({
                 "role": "user",
-                "content": f"The game cannot load this yet:\n{problemList}\n\nReturn the whole corrected invention.",
+                "content": f"This cannot go into the game yet:\n{problemList}\n\nReturn the whole corrected invention.",
             })
         raise InventingFailed("The invention still had problems after several attempts.")
 
@@ -275,20 +353,69 @@ class Inventor:
             })
         raise InventingFailed("The bodies still had problems after several attempts.")
 
-    def invent(self, recipe, inventedIngredients):
-        recipeText = json.dumps(recipe, indent=2)
-        if inventedIngredients:
-            ingredientText = json.dumps(inventedIngredients, indent=2)
-            recipeText += f"\n\nThese ingredients are earlier inventions:\n\n{ingredientText}"
+    def judgeImpacts(self, ideas):
+        """Does not say which impact was wanted, so that the judgement is honest."""
+        messages = [{"role": "user", "content": json.dumps(ideas, indent=2)}]
+        impacts = self.askShortQuestion(messages, impactsSchema, impactJudgeText)["impacts"]
+        if len(impacts) != len(ideas):
+            raise InventingFailed("Not every idea was judged.")
+        return impacts
+
+    def findIdea(self, recipe, ingredients, rolls):
+        """Thinks of several ideas, and picks one of them at random. Returns all of them, and the one it picked."""
         messages = [{
             "role": "user",
             "content": (
-                "A player put these items in the crafting grid, and no recipe exists for them. "
-                "Each inner list is one row of the grid, and an empty string is an empty slot.\n\n"
-                f"{recipeText}\n\nInvent what this makes."
+                f"{describeRecipe(recipe, ingredients)}\n\n{describeRolls(rolls)}\n\n"
+                f"Think of {ideaCount} ideas that are very different from each other."
             ),
         }]
-        invention = self.askUntilUsable(messages)
+        fittingIdeas = []
+        for attempt in range(highestThinkingCount):
+            missingCount = ideaCount - len(fittingIdeas)
+            newIdeas = self.askShortQuestion(messages, ideasSchema, ideaGuideText)["ideas"][:missingCount]
+            if not newIdeas:
+                raise InventingFailed("Claude had no ideas.")
+            unfitNames = []
+            for idea, impact in zip(newIdeas, self.judgeImpacts(newIdeas)):
+                idea["impact"] = impact
+                if isImpactTooHigh(impact, rolls["impact"]):
+                    unfitNames.append(idea["name"])
+                else:
+                    fittingIdeas.append(idea)
+            if len(fittingIdeas) == ideaCount:
+                break
+            messages.append({
+                "role": "user",
+                "content": (
+                    f"These do not have impact {rolls['impact']}: {', '.join(unfitNames) or 'none'}. Think of "
+                    f"{ideaCount - len(fittingIdeas)} completely different ideas to replace them. Return only the new "
+                    "ones. All the numbers stay the same."
+                ),
+            })
+
+        # An idea that matters too much is still better than no invention at all.
+        ideas = fittingIdeas or newIdeas
+        return ideas, random.choice(ideas)
+
+    def guessScore(self, item):
+        messages = [{"role": "user", "content": f"How hard is it to get this item, from 0 to 100? {item}"}]
+        score = self.askShortQuestion(messages, scoreSchema, scoreJudgeText)["score"]
+        return max(0, min(100, score))
+
+    def build(self, recipe, ingredients, rolls):
+        """Makes the idea that was picked into something the game can load."""
+        idea = rolls["chosenIdea"]
+        messages = [{
+            "role": "user",
+            "content": (
+                f"{describeRecipe(recipe, ingredients)}\n\n{describeRolls(rolls)}\n\n"
+                f"This is the idea that was picked for it:\n\n{idea['name']}: {idea['whatItDoes']}\n\n"
+                "Build this idea, and fill in what it leaves open so that it fits to all three numbers. At this power, "
+                f"these are the highest numbers it can have: {json.dumps(listLimits(rolls['power']))}"
+            ),
+        }]
+        invention = self.askUntilUsable(messages, rolls["power"])
 
         # The invention is already usable here, so trouble with the art review must not lose it.
         try:

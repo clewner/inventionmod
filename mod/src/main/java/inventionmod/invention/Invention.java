@@ -55,6 +55,9 @@ public class Invention {
 		public double miningSpeed = 1;
 		public String wearSlot = "none";
 		public double armorPoints;
+		public double armorToughness;
+		/** From 0 to 1, where 1 is never pushed back. */
+		public double knockbackResistance;
 		public @Nullable Food food;
 		public String itemTexture = "";
 		public List<Texture> textures = List.of();

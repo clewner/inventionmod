@@ -22,6 +22,8 @@ plainInvention = {
     "miningSpeed": 1,
     "wearSlot": "none",
     "armorPoints": 0,
+    "armorToughness": 0,
+    "knockbackResistance": 0,
     "food": None,
     "block": None,
     "entities": [],

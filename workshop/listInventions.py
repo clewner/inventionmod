@@ -1,0 +1,35 @@
+"""Shows every invention with its dice, its rarity and the other ideas there were. Careful, this spoils the recipes."""
+
+import os
+import sys
+
+from recipeBook import RecipeBook
+
+
+def describeInvention(invention, rolls):
+    definition = invention["definition"]
+    lines = [f"{definition['name']}: {definition['description']}", f"  recipe: {invention['recipeKey']}"]
+    if rolls is None:
+        lines.append("  made before there were dice")
+        return "\n".join(lines)
+    lines.append(
+        f"  weirdness {rolls['weirdness']}, impact {rolls['impact']}, power {rolls['power']} "
+        f"(rarity {rolls['score']} of 100)"
+    )
+    for idea in rolls["ideas"]:
+        mark = "picked" if idea == rolls["chosenIdea"] else "other idea"
+        lines.append(f"  {mark}: {idea['name']}. {idea['whatItDoes']}")
+    return "\n".join(lines)
+
+
+def main():
+    databasePath = os.environ.get("WORKSHOP_DATABASE", "inventions.db")
+    if not os.path.exists(databasePath):
+        sys.exit(f"There is no recipe book at {databasePath}. Run this in the folder where the workshop runs.")
+    recipeBook = RecipeBook(databasePath)
+    for invention in recipeBook.listAll():
+        print(describeInvention(invention, recipeBook.findRolls(invention["id"])) + "\n")
+
+
+if __name__ == "__main__":
+    main()

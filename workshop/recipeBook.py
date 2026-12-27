@@ -31,6 +31,19 @@ class RecipeBook:
                 PRIMARY KEY (day, requester)
             )
         """)
+        # What the dice said and which ideas there were. This stays in the workshop.
+        self.connection.execute("""
+            CREATE TABLE IF NOT EXISTS rolls (
+                inventionId TEXT PRIMARY KEY,
+                details TEXT NOT NULL
+            )
+        """)
+        self.connection.execute("""
+            CREATE TABLE IF NOT EXISTS guessedScores (
+                item TEXT PRIMARY KEY,
+                score INTEGER NOT NULL
+            )
+        """)
         self.connection.execute("CREATE TABLE IF NOT EXISTS identity (bookId TEXT NOT NULL)")
         row = self.connection.execute("SELECT bookId FROM identity").fetchone()
         if row is None:
@@ -89,6 +102,27 @@ class RecipeBook:
                 (recipeKey, inventionId, self.nextChangeNumber(), json.dumps(definition)),
             )
             self.connection.commit()
+
+    def addRolls(self, inventionId, rolls):
+        with self.lock:
+            self.connection.execute("INSERT INTO rolls VALUES (?, ?)", (inventionId, json.dumps(rolls)))
+            self.connection.commit()
+
+    def findRolls(self, inventionId):
+        """None for an invention from before there were dice."""
+        with self.lock:
+            row = self.connection.execute("SELECT details FROM rolls WHERE inventionId = ?", (inventionId,)).fetchone()
+        return None if row is None else json.loads(row[0])
+
+    def addGuessedScore(self, item, score):
+        with self.lock:
+            self.connection.execute("INSERT OR IGNORE INTO guessedScores VALUES (?, ?)", (item, score))
+            self.connection.commit()
+
+    def findGuessedScore(self, item):
+        with self.lock:
+            row = self.connection.execute("SELECT score FROM guessedScores WHERE item = ?", (item,)).fetchone()
+        return None if row is None else row[0]
 
     def replaceDefinition(self, inventionId, definition):
         with self.lock:
