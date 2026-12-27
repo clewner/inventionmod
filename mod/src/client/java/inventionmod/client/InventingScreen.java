@@ -40,13 +40,20 @@ public class InventingScreen extends AbstractRecipeBookScreen<InventingMenu> {
 	/** The recipes that are being invented right now. Each one has its own place, so the player can start more. */
 	private static final Set<String> WAITING_RECIPES = new HashSet<>();
 
+	private final CraftingRecipeBookComponent recipeBook;
 	private Button inventButton;
+	private Button showAxesButton;
 	private AxesPanel axesPanel;
 	private @Nullable Component shownTooltip;
 	private int ticksWithoutResult;
 
 	public InventingScreen(InventingMenu menu, Inventory inventory, Component title) {
-		super(menu, new CraftingRecipeBookComponent(menu), inventory, title);
+		this(menu, new CraftingRecipeBookComponent(menu), inventory, title);
+	}
+
+	private InventingScreen(InventingMenu menu, CraftingRecipeBookComponent recipeBook, Inventory inventory, Component title) {
+		super(menu, recipeBook, inventory, title);
+		this.recipeBook = recipeBook;
 	}
 
 	public static void finishWaiting(String recipeKey) {
@@ -69,14 +76,47 @@ public class InventingScreen extends AbstractRecipeBookScreen<InventingMenu> {
 				Button.builder(Component.translatable("inventionmod.button.invent"), button -> askForInvention())
 						.size(52, 16)
 						.build());
+		showAxesButton = addRenderableWidget(
+				Button.builder(Component.translatable("inventionmod.button.axes"), button -> closeRecipeBook())
+						.size(42, 13)
+						.tooltip(Tooltip.create(Component.translatable("inventionmod.button.axes.tooltip")))
+						.build());
 		axesPanel = new AxesPanel(font, this::addRenderableWidget);
 		updateButton();
 		placeAxesPanel();
 	}
 
-	/** Opening Minecraft's own recipe book moves the window, so this has to follow. */
+	/** Moves the window to the left if the panel would not fit beside it, as on a small screen or with a big interface. */
+	@Override
+	public void updateScreenPositions() {
+		super.updateScreenPositions();
+		int highestLeft = Math.max(0, width - imageWidth - AxesPanel.NEEDED_WIDTH);
+		if (AxesPanel.isAllowed() && !recipeBook.isVisible() && leftPos > highestLeft) {
+			leftPos = highestLeft;
+			updateSlotWidgets();
+		}
+	}
+
+	/** Opening Minecraft's own recipe book moves the window, so this has to follow. If the book takes up the room of the
+	 * panel, there is a button to get it back. */
 	private void placeAxesPanel() {
 		axesPanel.place(leftPos + imageWidth, topPos, width);
+		showAxesButton.setPosition(leftPos + imageWidth - 7 - showAxesButton.getWidth(), topPos + 3);
+		showAxesButton.setVisible(AxesPanel.isAllowed() && !axesPanel.isVisible() && recipeBook.isVisible());
+	}
+
+	/** For the tests. */
+	public int leftEdge() {
+		return leftPos;
+	}
+
+	public int topEdge() {
+		return topPos;
+	}
+
+	private void closeRecipeBook() {
+		recipeBook.setVisible(false);
+		rebuildWidgets();
 	}
 
 	static void receiveAxes(AxesInfo info) {

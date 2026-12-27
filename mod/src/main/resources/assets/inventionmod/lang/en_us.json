@@ -49,6 +49,8 @@
 	"inventionmod.book.unknown": "unknown",
 	"inventionmod.book.no_axes": "Made before weirdness, impact and rarity existed.",
 	"inventionmod.book.no_answer": "The workshop did not answer, so the numbers are missing.",
+	"inventionmod.button.axes": "Axes",
+	"inventionmod.button.axes.tooltip": "Close the recipe book and show weirdness, impact and rarity",
 	"inventionmod.axes.title": "Creative mode",
 	"inventionmod.axes.weirdness": "Weirdness",
 	"inventionmod.axes.impact": "Impact",

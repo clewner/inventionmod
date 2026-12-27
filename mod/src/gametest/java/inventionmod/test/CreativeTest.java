@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import com.mojang.blaze3d.platform.InputConstants;
@@ -23,10 +24,15 @@ import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.ImageButton;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
@@ -59,6 +65,7 @@ public class CreativeTest implements FabricClientGameTest {
 			SecondPlayer secondPlayer = game.getServer().computeOnServer(SecondPlayer::join);
 			testOldInventionsAreForgotten(context, game.getServer(), game.getConnection());
 			testChoosing(context, game.getServer(), game.getConnection());
+			testSmallWindows(context, game.getServer(), game.getConnection());
 			testSurvival(context, game.getServer(), game.getConnection());
 			testMatching(context, game.getServer(), game.getConnection());
 			testBook(context, game.getServer(), game.getConnection(), secondPlayer);
@@ -119,13 +126,61 @@ public class CreativeTest implements FabricClientGameTest {
 		context.takeScreenshot("creative_made_with");
 	}
 
+	/** The panel has to fit in every size that Minecraft's own windows fit in. */
+	private void testSmallWindows(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
+		// The first one is a big Mac screen with the automatic size of the interface. The second one is the smallest there is.
+		int[][] sizes = {{756, 490}, {640, 480}, {854, 480}};
+		for (int[] size : sizes) {
+			context.getInput().resizeWindow(size[0], size[1]);
+			context.waitTicks(5);
+			checkPanelFits(context);
+			context.takeScreenshot("creative_panel_" + size[0]);
+
+			// Slots have to move along with the window.
+			clickAt(context, client -> {
+				Slot slot = client.player.containerMenu.getSlot(1);
+				return client.gui.screen() instanceof InventingScreen screen
+						? new int[] {screen.leftEdge() + slot.x + 8, screen.topEdge() + slot.y + 8} : null;
+			});
+			context.waitTicks(5);
+			boolean isPickedUp = context.computeOnClient(client -> client.player.containerMenu.getCarried().is(Items.DIAMOND));
+			InventingTest.check(isPickedUp, "A click on a slot missed it in a window of " + size[0]);
+			InventingTest.fillGrid(server, connection, Items.DIAMOND, Items.DIAMOND, Items.FLINT);
+			server.runOnServer(minecraftServer -> connection.getServerPlayer().containerMenu.setCarried(ItemStack.EMPTY));
+			context.waitTicks(5);
+		}
+
+		context.runOnClient(client -> findRecipeBookButton(client.gui.screen()).onPress(new KeyEvent(InputConstants.KEY_RETURN, 0, 0, false)));
+		context.waitTicks(5);
+		context.takeScreenshot("creative_recipe_book_open");
+		InventingTest.check(!isPanelVisible(context), "There is no room for the panel beside the recipe book");
+		click(context, "Axes");
+		context.waitTicks(5);
+		checkPanelFits(context);
+	}
+
+	private static ImageButton findRecipeBookButton(Screen screen) {
+		return (ImageButton) widgets(screen).filter(widget -> widget instanceof ImageButton).findFirst().orElseThrow();
+	}
+
+	private static boolean isPanelVisible(ClientGameTestContext context) {
+		return context.computeOnClient(client -> widgets(client.gui.screen())
+				.anyMatch(widget -> widget.isVisible() && widget.getMessage().getString().startsWith("Weirdness")));
+	}
+
+	private static void checkPanelFits(ClientGameTestContext context) {
+		InventingTest.check(isPanelVisible(context), "The panel should be visible");
+		boolean isInside = context.computeOnClient(client -> widgets(client.gui.screen())
+				.filter(AbstractWidget::isVisible)
+				.allMatch(widget -> widget.getX() >= 0 && widget.getX() + widget.getWidth() <= client.gui.screen().width));
+		InventingTest.check(isInside, "Everything should be inside the screen");
+	}
+
 	private void testSurvival(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
 		server.runOnServer(minecraftServer -> connection.getServerPlayer().setGameMode(GameType.SURVIVAL));
 		InventingTest.fillGrid(server, connection, Items.CLAY_BALL, Items.FLINT);
 		context.waitTicks(20);
-		boolean isPanelVisible = context.computeOnClient(client -> widgets(client.gui.screen())
-				.anyMatch(widget -> widget.isVisible() && widget.getMessage().getString().startsWith("Weirdness")));
-		InventingTest.check(!isPanelVisible, "Survival must not show the axes");
+		InventingTest.check(!isPanelVisible(context), "Survival must not show the axes");
 		context.takeScreenshot("creative_not_in_survival");
 
 		// A changed game could still send choices.
@@ -187,17 +242,24 @@ public class CreativeTest implements FabricClientGameTest {
 		context.setScreen(() -> null);
 	}
 
-	private static Stream<AbstractWidget> widgets(net.minecraft.client.gui.screens.Screen screen) {
+	private static Stream<AbstractWidget> widgets(Screen screen) {
 		return Screens.getWidgets(screen).stream();
 	}
 
 	private static void click(ClientGameTestContext context, String message) {
-		double[] position = context.computeOnClient(client -> {
+		clickAt(context, client -> {
 			AbstractWidget found = widgets(client.gui.screen())
 					.filter(widget -> widget.isVisible() && widget.getMessage().getString().equals(message))
 					.findFirst().orElseThrow(() -> new AssertionError("There is nothing called " + message));
+			return new int[] {found.getX() + found.getWidth() / 2, found.getY() + found.getHeight() / 2};
+		});
+	}
+
+	private static void clickAt(ClientGameTestContext context, Function<Minecraft, int[]> findPlace) {
+		double[] position = context.computeOnClient(client -> {
+			int[] place = findPlace.apply(client);
 			double scale = client.getWindow().getGuiScale();
-			return new double[] {(found.getX() + found.getWidth() / 2.0) * scale, (found.getY() + found.getHeight() / 2.0) * scale};
+			return new double[] {place[0] * scale, place[1] * scale};
 		});
 		context.getInput().setCursorPos(position[0], position[1]);
 		context.waitTick();

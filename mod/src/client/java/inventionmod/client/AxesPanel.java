@@ -25,6 +25,8 @@ class AxesPanel {
 	private static final int WIDTH = 112;
 	private static final int HEIGHT = 128;
 	private static final int GAP = 4;
+	/** How much room the panel needs on the right of the window. */
+	static final int NEEDED_WIDTH = GAP + WIDTH;
 	private static final int MARGIN = 7;
 	private static final int LONGEST_RARITY = 4;
 
@@ -99,12 +101,17 @@ class AxesPanel {
 		askedRecipeKey = "";
 	}
 
+	/** The server checks this too. */
+	static boolean isAllowed() {
+		Minecraft client = Minecraft.getInstance();
+		return client.player != null && client.player.isCreative();
+	}
+
 	/** Moves everything beside the window, and hides it if there is no room or the player is not in creative mode. */
 	void place(int windowRight, int windowTop, int screenWidth) {
-		Minecraft client = Minecraft.getInstance();
 		left = windowRight + GAP;
 		top = windowTop;
-		isVisible = client.player != null && client.player.isCreative() && left + WIDTH <= screenWidth;
+		isVisible = isAllowed() && windowRight + NEEDED_WIDTH <= screenWidth;
 		weirdnessButton.setPosition(left + MARGIN, top + 18);
 		impactButton.setPosition(left + MARGIN, top + 38);
 		rarityInput.setPosition(left + WIDTH - MARGIN - rarityInput.getWidth(), top + 60);
@@ -122,6 +129,10 @@ class AxesPanel {
 		if (hasIngredients) {
 			ClientPlayNetworking.send(new AxesQuestion(containerId, recipeKey));
 		}
+	}
+
+	boolean isVisible() {
+		return isVisible;
 	}
 
 	boolean contains(double x, double y) {

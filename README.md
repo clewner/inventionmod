@@ -191,8 +191,8 @@ edit `inventingItem`, `inventingItemCount` and `inventingLevels` in `config/inve
 
 In creative mode, a panel next to the inventing table shows the weirdness, the impact and the rarity. Each one can be
 set, or left on automatic. The grey number is the rarity that the formula gives. After inventing, the panel and the chat
-say what the invention was made with. The panel hides while Minecraft's green recipe book is open, because there is no
-room for both.
+say what the invention was made with. On a small screen, Minecraft's green recipe book takes the place of the
+panel. The button "Axes" then closes the book and brings the panel back.
 
 What you choose stays that way for everyone who uses the workshop, in survival too. Dirt and a stick with rarity 500 are
 a very strong item that anyone can make, and it counts as 500 when it is used in another recipe.
