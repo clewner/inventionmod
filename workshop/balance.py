@@ -19,6 +19,7 @@ impactLevels = {
     4: (10, "changes how you play the game"),
     5: (3, "changes how the server plays the game"),
 }
+# If the dice say material but Claude thinks that the recipe does not make sense as one, the impact becomes 1.
 # These chances of impact are for a recipe with rarity 0. The rarer the recipe, the more likely a high impact gets, but it
 # stays mostly random. A smaller number here makes rarity matter more. The chance of a material always stays the same.
 rarityForDoubleGrowth = 200

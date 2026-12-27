@@ -20,6 +20,8 @@ from rolls import rollLuck, rollNumbers
 logger = logging.getLogger("workshop")
 highestRepairCount = 3
 changesPerPage = 100
+# A recipe that does not make sense as a material gets this impact instead.
+lowestImpact = 1
 highestWaitingSeconds = 600
 
 
@@ -44,7 +46,7 @@ def createWorkshop(
     recipeBook, inventor, inventionsPerDay=200, inventionsPerDayForOneAddress=30, allowsCreativeChoices=True
 ):
     application = Flask(__name__)
-    application.config["MAX_CONTENT_LENGTH"] = 16 * 1024
+    application.config["MAX_CONTENT_LENGTH"] = 256 * 1024
 
     minecraftItems = MinecraftItems()
     ingredientBook = IngredientBook(recipeBook, minecraftItems, inventor)
@@ -56,12 +58,25 @@ def createWorkshop(
     failedRecipes = {}
 
     def tryToSpend():
+        """Counts one invention or repair. Returns None, or says which daily limit is reached."""
         today = datetime.date.today().isoformat()
         limits = {
             "everyone": inventionsPerDay,
             f"address {request.remote_addr}": inventionsPerDayForOneAddress,
         }
-        return recipeBook.tryToUse(today, limits)
+        requester = recipeBook.tryToUse(today, limits)
+        if requester is None:
+            return None
+        if requester == "everyone":
+            who = "everyone together"
+            settingName = "INVENTIONS_PER_DAY"
+        else:
+            who = "one address"
+            settingName = "INVENTIONS_PER_DAY_FOR_ONE_ADDRESS"
+        return (
+            f"The daily limit of {limits[requester]} inventions for {who} is reached. It starts again at midnight. "
+            f"To raise it, start the workshop with a higher {settingName}."
+        )
 
     def rollForRecipe(scores, choices):
         """The dice and the formula decide everything that nobody chose."""
@@ -120,6 +135,9 @@ def createWorkshop(
             isFree = "weirdness" not in choices and "impact" not in choices
             relative = findRelative(recipe, ingredients, rolls, library) if isFree else None
             if relative is None:
+                isRolledMaterial = rolls["impact"] == "material" and "impact" not in choices
+                if isRolledMaterial and not inventor.makesSenseAsMaterial(recipe, ingredients):
+                    rolls["impact"] = lowestImpact
                 rolls["ideas"], rolls["chosenIdea"] = inventor.findIdea(recipe, ingredients, rolls)
             rareInventions = ingredientBook.listRareInventions(rolls["rarity"])
             definition = inventor.build(recipe, ingredients, rolls, rareInventions, relative, library)
@@ -175,14 +193,27 @@ def createWorkshop(
                 return jsonify(status="inventing")
             if recipeKey in failedRecipes:
                 return jsonify(status="failed", message=failedRecipes.pop(recipeKey))
-            if not tryToSpend():
-                return jsonify(status="failed", message="The workshop is out of ideas for today."), 429
+            limitMessage = tryToSpend()
+            if limitMessage is not None:
+                return jsonify(status="failed", message=limitMessage), 429
             earlierRecipes = list(recipesInProgress.values())
             recipesInProgress[recipeKey] = (recipe, threading.Event())
 
         details = (recipeKey, recipe, choices, earlierRecipes)
         threading.Thread(target=inventInBackground, args=details, daemon=True).start()
         return jsonify(status="inventing")
+
+    def findUsedAxes(inventionId):
+        rolls = recipeBook.findRolls(inventionId)
+        if rolls is None:
+            return None
+        return {
+            "weirdness": rolls["weirdness"],
+            "impact": str(rolls["impact"]),
+            # The first inventions with dice have no rarity.
+            "rarity": rolls.get("rarity"),
+            "relatedItem": rolls.get("relatedItem"),
+        }
 
     @application.post("/axes")
     def showAxes():
@@ -193,13 +224,19 @@ def createWorkshop(
             return jsonify(status="failed"), 400
         answer = {"rarity": ingredientBook.scoreWithoutGuessing(listFilledSlots(recipe)), "used": None}
         invention = recipeBook.findByRecipe(makeRecipeKey(recipe))
-        rolls = recipeBook.findRolls(invention["id"]) if invention is not None else None
-        if rolls is not None:
-            # The first inventions with dice have no rarity.
-            answer["used"] = {
-                "weirdness": rolls["weirdness"], "impact": str(rolls["impact"]), "rarity": rolls.get("rarity"),
-            }
+        if invention is not None:
+            answer["used"] = findUsedAxes(invention["id"])
         return jsonify(answer)
+
+    @application.post("/axes/used")
+    def showUsedAxes():
+        """For the Book of Inventions: what each of these inventions was made with. Those from before the dice are left out."""
+        body = request.get_json(silent=True)
+        ids = body.get("ids") if isinstance(body, dict) else None
+        if not isinstance(ids, list) or not all(isinstance(inventionId, str) for inventionId in ids):
+            return jsonify(status="failed"), 400
+        axes = {inventionId: findUsedAxes(inventionId) for inventionId in ids}
+        return jsonify(axes={inventionId: used for inventionId, used in axes.items() if used is not None})
 
     @application.get("/inventions")
     def listInventions():
@@ -219,7 +256,8 @@ def createWorkshop(
         with lock:
             isOldReport = body.get("revision") != invention["revision"]
             isBusy = inventionId in repairsInProgress
-            if invention["isRemoved"] or isOldReport or isBusy or invention["repairCount"] >= highestRepairCount or not tryToSpend():
+            isRepairedTooOften = invention["repairCount"] >= highestRepairCount
+            if invention["isRemoved"] or isOldReport or isBusy or isRepairedTooOften or tryToSpend() is not None:
                 return jsonify(status="ignored")
             repairsInProgress.add(inventionId)
             recipeBook.countRepair(inventionId)

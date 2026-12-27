@@ -72,12 +72,16 @@ class FakeInventor:
         self.guessCount = 0
         self.shouldFail = False
         self.relation = None
+        self.isGoodMaterial = True
         self.relatives = []
         self.relative = None
 
     def findRelation(self, recipe, ingredients, relatives, library):
         self.relatives = relatives
         return self.relation
+
+    def makesSenseAsMaterial(self, recipe, ingredients):
+        return self.isGoodMaterial
 
     def judgeImpact(self, idea):
         return "2"
@@ -222,7 +226,7 @@ class WorkshopTest(unittest.TestCase):
         self.client.post("/inventions", json={"recipe": recipe, "choices": choices})
         invention = self.requestUntilDone(recipe)["invention"]
         after = self.client.post("/axes", json={"recipe": recipe}).get_json()
-        self.assertEqual({"rarity": 1, "used": choices}, after)
+        self.assertEqual({"rarity": 1, "used": {**choices, "relatedItem": None}}, after)
         self.assertEqual(120, self.recipeBook.findRolls(invention["id"])["itemRarity"])
 
     def testRelatedInventionKeepsWeirdnessAndImpact(self):
@@ -268,6 +272,40 @@ class WorkshopTest(unittest.TestCase):
         self.client.post("/inventions", json={"recipe": diamondPaddle})
         self.requestUntilDone(diamondPaddle)
         self.assertEqual("Plank Paddle", self.inventor.relatives[0]["name"])
+
+    def testOnlyRecipesThatFitBecomeMaterials(self):
+        self.inventor.isGoodMaterial = False
+        spyglass = [["minecraft:spyglass", "minecraft:iron_ingot"]]
+        with unittest.mock.patch("workshop.rollNumbers", side_effect=lambda rarity: {"weirdness": 2, "impact": "material"}):
+            rolled = self.requestUntilDone(spyglass)["invention"]
+            self.inventor.isGoodMaterial = True
+            fitting = self.requestUntilDone([["minecraft:clay_ball", "minecraft:feather"]])["invention"]
+        self.assertEqual(1, self.recipeBook.findRolls(rolled["id"])["impact"])
+        self.assertEqual("material", self.recipeBook.findRolls(fitting["id"])["impact"])
+
+        # Who chooses a material on purpose gets one.
+        self.inventor.isGoodMaterial = False
+        clock = [["minecraft:clock", "minecraft:cake"]]
+        self.client.post("/inventions", json={"recipe": clock, "choices": {"impact": "material"}})
+        chosen = self.requestUntilDone(clock)["invention"]
+        self.assertEqual("material", self.recipeBook.findRolls(chosen["id"])["impact"])
+
+    def testUsedAxesOfSeveralInventions(self):
+        invention = self.requestUntilDone(planksAndStick)["invention"]
+        axes = self.client.post("/axes/used", json={"ids": [invention["id"], "unknown"]}).get_json()["axes"]
+        rolls = self.recipeBook.findRolls(invention["id"])
+        self.assertEqual([invention["id"]], list(axes))
+        self.assertEqual((rolls["weirdness"], rolls["rarity"]), (axes[invention["id"]]["weirdness"], axes[invention["id"]]["rarity"]))
+        self.assertIsNone(axes[invention["id"]]["relatedItem"])
+        self.assertEqual(400, self.client.post("/axes/used", json={"ids": "all"}).status_code)
+
+    def testDailyLimitSaysHowToRaiseIt(self):
+        for item in ["minecraft:cake", "minecraft:clock", "minecraft:feather", "minecraft:bell"]:
+            self.requestUntilDone([[item, "minecraft:compass"]])
+        answer = self.requestUntilDone([["minecraft:egg", "minecraft:compass"]])
+        self.assertEqual("failed", answer["status"])
+        self.assertIn("daily limit of 4 inventions", answer["message"])
+        self.assertIn("INVENTIONS_PER_DAY_FOR_ONE_ADDRESS", answer["message"])
 
     def testStartingFreshKeepsABackup(self):
         self.requestUntilDone(planksAndStick)

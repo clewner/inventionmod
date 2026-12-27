@@ -149,14 +149,15 @@ class RecipeBook:
             self.connection.commit()
 
     def tryToUse(self, day, limits):
-        """limits maps each requester to its highest amount for the day. Counts one use, or returns False."""
+        """limits maps each requester to its highest amount for the day. Counts one use and returns None, or returns
+        the requester whose limit is reached."""
         with self.lock:
             for requester, limit in limits.items():
                 row = self.connection.execute(
                     "SELECT amount FROM usage WHERE day = ? AND requester = ?", (day, requester)
                 ).fetchone()
                 if row is not None and row[0] >= limit:
-                    return False
+                    return requester
             for requester in limits:
                 self.connection.execute(
                     "INSERT INTO usage VALUES (?, ?, 1) "
@@ -164,4 +165,4 @@ class RecipeBook:
                     (day, requester),
                 )
             self.connection.commit()
-            return True
+            return None

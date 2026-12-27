@@ -57,7 +57,8 @@ you how many there are, and waits for your yes, before it starts.
    Claude is not told about the others.
 2. **Dice.** They set **weirdness**, how surprising the idea is, and **impact**, how much it matters. Some inventions are
    just a **material**, for making other things. Every recipe can get every roll, but
-   rarer ones get a high impact a bit more often.
+   rarer ones get a high impact a bit more often. If the dice say material, Claude first checks that the recipe makes
+   sense as one. If it does not, the impact becomes 1.
 3. **Ideas.** Claude thinks of five different ideas that fit. Another question checks how much each one matters, and
    ideas that go too far are replaced. One is picked at random.
 4. **Rarity.** The workshop scores the recipe by how hard its ingredients are to get. The rarest one sets the score,
@@ -196,14 +197,15 @@ room for both.
 What you choose stays that way for everyone who uses the workshop, in survival too. Dirt and a stick with rarity 500 are
 a very strong item that anyone can make, and it counts as 500 when it is used in another recipe.
 
-In survival, nothing shows these numbers, and the server ignores a changed game that asks for them or sends them. But
+In survival, the inventing table does not show these numbers, and the server ignores a changed game that asks for them or sends them. But
 anyone who runs their own world can use creative mode there. To switch choosing off for everyone, start the workshop
 with `ALLOW_CREATIVE_CHOICES=no`.
 
 ## The Book of Inventions
 
 Craft a book and a crafting table together. Hold it and use it to see everything that you invented, with the picture,
-the description and the recipe. It always lists the inventions of the player who opens it, so nobody learns your recipes
+the description, the recipe, the weirdness, the impact, the rarity and what it matches, in survival too. If it matches
+an invention of someone else, the book does not say which one. It always lists the inventions of the player who opens it, so nobody learns your recipes
 by taking your book. It knows what you invented since this version of the mod, in all worlds on the same computer or server.
 
 The list is in `config/inventionmod-invented-recipes.json` on the computer that runs the world. Whoever has that computer
@@ -235,6 +237,11 @@ These environment variables change the workshop:
 | `ALLOW_CREATIVE_CHOICES` | `no` ignores what players choose in creative mode | `yes` |
 | `INVENTIONS_PER_DAY` | Most inventions and repairs a day, for everyone together | `200` |
 | `INVENTIONS_PER_DAY_FOR_ONE_ADDRESS` | The same, for one internet address | `30` |
+
+When a limit is reached, the game says which one. It starts again at midnight. To raise it, stop the workshop and start
+it with a higher number, such as:
+
+    INVENTIONS_PER_DAY_FOR_ONE_ADDRESS=100 .venv/bin/python workshop.py
 
 Behind a proxy, every player seems to have the same address, so raise the last one or set up Flask's `ProxyFix`.
 

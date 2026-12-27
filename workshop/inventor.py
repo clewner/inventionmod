@@ -17,6 +17,7 @@ from inventionFormat import (
     ideasSchema,
     impactsSchema,
     inventionSchema,
+    materialSchema,
     newBodiesSchema,
     relationSchema,
     scoreSchema,
@@ -114,6 +115,13 @@ impactJudgeText = (
     "You judge ideas for items in a Minecraft mod. For each idea, say how much it matters, by itself and not compared to "
     "the other ideas. How strange it is does not count, only how much it matters. These are the levels:\n\n"
     + "\n".join(f"- {level}: {meaning}" for level, (chance, meaning) in impactLevels.items())
+)
+materialJudgeText = (
+    "In a Minecraft mod, players put items that make nothing in a crafting grid, and get a new item. Some new items are "
+    "just a material: an ingredient for making other things, with little or no use of its own. You decide if a recipe "
+    "makes sense as a material. It does if a player who sees these items in this layout would expect to get something to "
+    "craft with. It does not if they would expect a finished thing that they can use, wear, eat or place, or if making "
+    "a material would waste what the items can already do."
 )
 scoreJudgeText = (
     "You judge how hard it is to get an item in Minecraft or one of its mods, in normal survival and in the easiest way. "
@@ -433,6 +441,12 @@ class Inventor:
 
     def judgeImpact(self, idea):
         return self.judgeImpacts([idea])[0]
+
+    def makesSenseAsMaterial(self, recipe, ingredients):
+        """The dice can say that any recipe makes a material, but that only happens if it fits."""
+        content = f"{describeRecipe(recipe, hideNumbers(ingredients))}\n\nDoes this recipe make sense as a material?"
+        messages = [{"role": "user", "content": content}]
+        return self.askShortQuestion(messages, materialSchema, materialJudgeText)["makesSense"]
 
     def findIdea(self, recipe, ingredients, rolls):
         """Thinks of several ideas, and picks one of them at random. Returns all of them, and the one it picked."""

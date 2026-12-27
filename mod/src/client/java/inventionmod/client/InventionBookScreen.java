@@ -23,12 +23,12 @@ import inventionmod.book.BookPackets.BookPart;
 public class InventionBookScreen extends Screen {
 	private static final Identifier SLOT_FRAME = Identifier.withDefaultNamespace("container/slot");
 	private static final int WIDTH = 276;
-	private static final int HEIGHT = 186;
+	private static final int HEIGHT = 206;
 	private static final int MARGIN = 8;
 	private static final int LIST_TOP = 20;
 	private static final int LIST_WIDTH = 122;
 	private static final int ROW_HEIGHT = 20;
-	private static final int VISIBLE_ROWS = 8;
+	private static final int VISIBLE_ROWS = 9;
 	private static final int DETAILS_LEFT = MARGIN + LIST_WIDTH + 8;
 	private static final int DETAILS_WIDTH = WIDTH - DETAILS_LEFT - MARGIN;
 	private static final int GRID_TOP = HEIGHT - 62;
@@ -123,9 +123,18 @@ public class InventionBookScreen extends Screen {
 		int detailsLeft = left + DETAILS_LEFT;
 		int y = drawLines(graphics, entry.result().getHoverName(), detailsLeft, top + LIST_TOP, DETAILS_WIDTH, 2) + 4;
 		ItemLore description = entry.result().getOrDefault(DataComponents.LORE, ItemLore.EMPTY);
-		int lineCount = (top + GRID_TOP - y) / LINE_HEIGHT;
+		List<FormattedCharSequence> axisLines = new ArrayList<>();
+		for (Component line : entry.axes()) {
+			axisLines.addAll(font.split(line, DETAILS_WIDTH));
+		}
+		int axesTop = top + GRID_TOP - 5 - axisLines.size() * LINE_HEIGHT;
 		for (Component line : description.lines()) {
+			int lineCount = (axesTop - y) / LINE_HEIGHT;
 			y = drawLines(graphics, line.copy().withColor(Panels.DARK_TEXT & 0xFFFFFF), detailsLeft, y, DETAILS_WIDTH, lineCount);
+		}
+
+		for (int index = 0; index < axisLines.size(); index++) {
+			graphics.text(font, axisLines.get(index), detailsLeft, axesTop + index * LINE_HEIGHT, Panels.DARK_TEXT, false);
 		}
 
 		List<ItemStack> ingredients = entry.ingredients();

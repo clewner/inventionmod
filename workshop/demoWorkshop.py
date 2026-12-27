@@ -20,7 +20,17 @@ class DemoInventor:
         self.codeLab = codeLab
 
     def findRelation(self, recipe, ingredients, relatives, library):
-        return None
+        """Only a recipe with an emerald matches an earlier one, so that both cases can be tried."""
+        hasEmerald = any("minecraft:emerald" in row for row in recipe)
+        if not hasEmerald or relatives[0]["origin"] == "Minecraft":
+            return None
+        return {
+            "relation": "sameInOtherMaterial", "relatedItem": relatives[0]["item"], "name": "Demo",
+            "whatItDoes": "The demo always makes the same things.",
+        }
+
+    def makesSenseAsMaterial(self, recipe, ingredients):
+        return True
 
     def findIdea(self, recipe, ingredients, rolls):
         print("The dice say:", rolls, flush=True)

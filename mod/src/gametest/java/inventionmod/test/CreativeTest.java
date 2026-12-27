@@ -8,6 +8,8 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 
@@ -23,6 +25,7 @@ import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -38,6 +41,7 @@ import inventionmod.client.InventionBookScreen;
 import inventionmod.invention.InventionLibrary;
 import inventionmod.network.InventionPackets.InventRequest;
 import inventionmod.table.AxisChoices;
+import inventionmod.workshop.BookAxes;
 
 /** Chooses the axes in creative mode, checks that survival cannot, and reads the Book of Inventions. */
 public class CreativeTest implements FabricClientGameTest {
@@ -56,6 +60,7 @@ public class CreativeTest implements FabricClientGameTest {
 			testOldInventionsAreForgotten(context, game.getServer(), game.getConnection());
 			testChoosing(context, game.getServer(), game.getConnection());
 			testSurvival(context, game.getServer(), game.getConnection());
+			testMatching(context, game.getServer(), game.getConnection());
 			testBook(context, game.getServer(), game.getConnection(), secondPlayer);
 		}
 	}
@@ -136,6 +141,17 @@ public class CreativeTest implements FabricClientGameTest {
 		context.setScreen(() -> null);
 	}
 
+	/** The demo matches this with the diamond recipe above, which was made with chosen weirdness and impact. */
+	private void testMatching(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
+		InventingTest.openGrid(server, connection, Items.EMERALD, Items.EMERALD, Items.FLINT);
+		context.waitForScreen(InventingScreen.class);
+		context.waitTicks(20);
+		context.clickScreenButton("inventionmod.button.invent");
+		InventingTest.waitForResult(context, "Plank Paddle");
+		InventingTest.fillGrid(server, connection, InventingTest.NOTHING);
+		context.setScreen(() -> null);
+	}
+
 	private void testBook(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, SecondPlayer secondPlayer) {
 		CraftingInput bookRecipe = CraftingInput.of(2, 1, Stream.of(Items.CRAFTING_TABLE, Items.BOOK).map(ItemStack::new).toList());
 		boolean canBeCrafted = server.computeOnServer(minecraftServer -> minecraftServer.getRecipeManager()
@@ -149,15 +165,24 @@ public class CreativeTest implements FabricClientGameTest {
 		context.takeScreenshot("book_in_hand");
 		context.getInput().pressKey(options -> options.keyUse);
 		context.waitForScreen(InventionBookScreen.class);
-		context.waitTicks(20);
+		// The messages about new recipes in the corner need this long to go away.
+		context.waitTicks(150);
 		context.takeScreenshot("book_open");
 
-		List<BookEntry> entries = server.computeOnServer(minecraftServer -> InventionBookItem.listEntries(connection.getServerPlayer()));
+		List<BookEntry> entries = server.computeOnServer(minecraftServer -> InventionBookItem.listEntries(connection.getServerPlayer(), Map.of()));
 		BookEntry newest = entries.getFirst();
-		boolean isNewestRight = newest.columns() == 2 && newest.ingredients().get(0).is(Items.CLAY_BALL)
-				&& newest.ingredients().get(1).is(Items.FLINT);
+		boolean isNewestRight = newest.columns() == 3 && newest.ingredients().get(0).is(Items.EMERALD)
+				&& newest.ingredients().get(2).is(Items.FLINT);
 		InventingTest.check(isNewestRight, "The newest recipe should come first, but it is " + newest);
-		int countOfOther = server.computeOnServer(minecraftServer -> InventionBookItem.listEntries(secondPlayer.player()).size());
+		CompletableFuture<Map<String, List<Component>>> answer =
+				server.computeOnServer(minecraftServer -> BookAxes.describe(connection.getServerPlayer()));
+		server.waitFor(minecraftServer -> answer.isDone(), SECONDS_20);
+		Map<String, List<Component>> axes = answer.join();
+		String newestId = newest.result().get(ModContent.INVENTION_ID);
+		List<String> lines = axes.get(newestId).stream().map(Component::getString).toList();
+		boolean areLinesRight = lines.contains("Weirdness: 4") && lines.contains("Impact: Material") && lines.contains("Matches: Plank Paddle");
+		InventingTest.check(areLinesRight, "The book should show the axes and the match, but it shows " + lines);
+		int countOfOther = server.computeOnServer(minecraftServer -> InventionBookItem.listEntries(secondPlayer.player(), Map.of()).size());
 		InventingTest.check(countOfOther == 0, "Someone else must not see these recipes");
 		context.setScreen(() -> null);
 	}

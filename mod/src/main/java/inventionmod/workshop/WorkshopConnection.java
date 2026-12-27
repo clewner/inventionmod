@@ -5,6 +5,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -44,6 +45,12 @@ class WorkshopConnection {
 		int weirdness;
 		String impact = "";
 		@Nullable Double rarity;
+		@Nullable String relatedItem;
+	}
+
+	/** What each invention was made with, by its id. Those from before there were dice are missing. */
+	static class UsedAxesList {
+		Map<String, UsedAxes> axes = Map.of();
 	}
 
 	WorkshopConnection(String address) {
@@ -56,6 +63,10 @@ class WorkshopConnection {
 
 	CompletableFuture<AxesAnswer> findAxes(List<List<String>> recipe) {
 		return send(post("/axes", Map.of("recipe", recipe)), AxesAnswer.class);
+	}
+
+	CompletableFuture<UsedAxesList> findUsedAxes(Collection<String> inventionIds) {
+		return send(post("/axes/used", Map.of("ids", inventionIds)), UsedAxesList.class);
 	}
 
 	CompletableFuture<InventionList> findChangesAfter(long changeNumber) {

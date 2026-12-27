@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -19,6 +20,7 @@ import inventionmod.invention.Invention;
 import inventionmod.invention.InventionLibrary;
 import inventionmod.invention.RecipeShape;
 import inventionmod.item.InventionStacks;
+import inventionmod.workshop.BookAxes;
 import inventionmod.workshop.InventedRecipes;
 
 /**
@@ -35,13 +37,20 @@ public class InventionBookItem extends Item {
 	@Override
 	public InteractionResult use(Level level, Player player, InteractionHand hand) {
 		if (player instanceof ServerPlayer serverPlayer) {
-			List<BookEntry> entries = listEntries(serverPlayer);
-			ServerPlayNetworking.send(serverPlayer, new BookPart(true, takePart(entries, 0)));
-			for (int start = ENTRIES_IN_ONE_PART; start < entries.size(); start += ENTRIES_IN_ONE_PART) {
-				ServerPlayNetworking.send(serverPlayer, new BookPart(false, takePart(entries, start)));
-			}
+			BookAxes.describe(serverPlayer).thenAccept(axes -> {
+				if (!serverPlayer.hasDisconnected()) {
+					send(serverPlayer, listEntries(serverPlayer, axes));
+				}
+			});
 		}
 		return InteractionResult.SUCCESS;
+	}
+
+	private static void send(ServerPlayer player, List<BookEntry> entries) {
+		ServerPlayNetworking.send(player, new BookPart(true, takePart(entries, 0)));
+		for (int start = ENTRIES_IN_ONE_PART; start < entries.size(); start += ENTRIES_IN_ONE_PART) {
+			ServerPlayNetworking.send(player, new BookPart(false, takePart(entries, start)));
+		}
 	}
 
 	private static List<BookEntry> takePart(List<BookEntry> entries, int start) {
@@ -49,8 +58,8 @@ public class InventionBookItem extends Item {
 		return List.copyOf(entries.subList(start, end));
 	}
 
-	/** The newest invention comes first. */
-	public static List<BookEntry> listEntries(ServerPlayer player) {
+	/** The newest invention comes first. The axes are texts by the id of the invention. */
+	public static List<BookEntry> listEntries(ServerPlayer player, Map<String, List<Component>> axes) {
 		List<BookEntry> entries = new ArrayList<>();
 		for (Map.Entry<String, List<List<String>>> recipe : InventedRecipes.listOf(player.getUUID()).entrySet()) {
 			// Inventions that were removed or belong to another workshop are not here.
@@ -59,7 +68,8 @@ public class InventionBookItem extends Item {
 				List<List<String>> rows = recipe.getValue();
 				List<ItemStack> ingredients = rows.stream().flatMap(List::stream).map(RecipeShape::makeExample).toList();
 				ItemStack result = InventionStacks.create(invention, invention.definition.craftedCount);
-				entries.addFirst(new BookEntry(result, rows.getFirst().size(), ingredients));
+				entries.addFirst(new BookEntry(result, rows.getFirst().size(), ingredients,
+						axes.getOrDefault(invention.id, List.of())));
 			}
 		}
 		return entries;
