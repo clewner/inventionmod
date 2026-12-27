@@ -51,7 +51,8 @@ you how many there are, and waits for your yes, before it starts.
 ## How an invention is decided
 
 1. **Dice.** They set **weirdness**, how surprising the idea is, and **impact**, how much it matters. Some inventions are
-   just a **material**, for making other things. Every recipe can get every roll.
+   just a **material**, for making other things. Every recipe can get every roll, but
+   rarer ones get a high impact a bit more often.
 2. **Ideas.** Claude thinks of five different ideas that fit. Another question checks how much each one matters, and
    ideas that go too far are replaced. One is picked at random.
 3. **Rarity.** The workshop scores the recipe by how hard its ingredients are to get. The rarest one sets the score,

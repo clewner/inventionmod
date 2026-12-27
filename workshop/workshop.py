@@ -9,9 +9,9 @@ import uuid
 from flask import Flask, jsonify, request
 
 from ingredients import IngredientBook, listFilledSlots
-from rarity import MinecraftItems, canHaveLuck, combineScores, countImportantItems
+from rarity import MinecraftItems, combineScores, countImportantItems
 from recipe import hasEnoughIngredients, isValidRecipe, makeRecipeFingerprint, makeRecipeKey
-from rolls import rollNumbers
+from rolls import rollLuck, rollNumbers
 
 logger = logging.getLogger("workshop")
 highestRepairCount = 3
@@ -56,11 +56,12 @@ def createWorkshop(recipeBook, inventor, inventionsPerDay=200, inventionsPerDayF
     def inventInBackground(recipeKey, recipe):
         try:
             items = listFilledSlots(recipe)
-            rolls = rollNumbers()
             scores = ingredientBook.listScores(items)
-            if not canHaveLuck(scores):
-                rolls["luck"] = 1
-            rolls["rarity"] = round(combineScores(scores) * rolls["luck"], 1)
+            luck = rollLuck(scores)
+            rarity = round(combineScores(scores) * luck, 1)
+            rolls = rollNumbers(rarity)
+            rolls["luck"] = luck
+            rolls["rarity"] = rarity
             # Nobody can get more rare things out of a recipe than they put in.
             rolls["highestCount"] = countImportantItems(scores)
             ingredients = ingredientBook.describe(items)

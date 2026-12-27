@@ -30,6 +30,7 @@ from listInventions import describeInvention
 from rarity import MinecraftItems, canHaveLuck, combineScores, countImportantItems
 from recipe import isValidRecipe, makeRecipeFingerprint, makeRecipeKey
 from recipeBook import RecipeBook
+from rolls import findImpactChances, readChances
 from strength import describeSimilarItems
 from workshop import createWorkshop
 
@@ -165,8 +166,9 @@ class WorkshopTest(unittest.TestCase):
 
     def testInventionsCanBeRarerThanMinecraft(self):
         eggs = [["minecraft:dragon_egg"] * 3] * 3
-        makeRolls = lambda: {"weirdness": 2, "impact": 3, "luck": 1}
-        with unittest.mock.patch("workshop.rollNumbers", makeRolls):
+        makeRolls = lambda rarity: {"weirdness": 2, "impact": 3}
+        noLuck = lambda scores: 1
+        with unittest.mock.patch("workshop.rollNumbers", makeRolls), unittest.mock.patch("workshop.rollLuck", noLuck):
             first = self.requestUntilDone(eggs)["invention"]
         self.assertEqual(110.7, self.recipeBook.findRolls(first["id"])["rarity"])
         self.assertEqual([], self.inventor.rareInventions)
@@ -181,8 +183,7 @@ class WorkshopTest(unittest.TestCase):
     def testLuckIsNotShared(self):
         severalPaddles = {**paddle, "craftedCount": 4, "maxStackSize": 64, "durability": 0}
         self.inventor.build = lambda recipe, ingredients, rolls, rareInventions: copy.deepcopy(severalPaddles)
-        makeRolls = lambda: {"weirdness": 2, "impact": 3, "luck": 1.05}
-        with unittest.mock.patch("workshop.rollNumbers", makeRolls):
+        with unittest.mock.patch("workshop.rollLuck", lambda scores: 1.05):
             invention = self.requestUntilDone([["minecraft:diamond"] * 3] * 3)["invention"]
         rolls = self.recipeBook.findRolls(invention["id"])
         self.assertEqual(round((50 + 8 * 50 / 75) * 1.05, 1), rolls["rarity"])
@@ -399,6 +400,18 @@ class RarityTest(unittest.TestCase):
     def testChancesAddUp(self):
         for levels in [weirdnessLevels, impactLevels]:
             self.assertEqual(100, sum(chance for chance, meaning in levels.values()))
+
+    def testRarityMakesHighImpactMoreLikely(self):
+        common = findImpactChances(0)
+        rare = findImpactChances(100)
+        for level, chance in readChances(impactLevels).items():
+            self.assertAlmostEqual(chance, common[level])
+        self.assertAlmostEqual(100, sum(rare.values()))
+        self.assertEqual(common["material"], rare["material"])
+        self.assertLess(rare[1], common[1])
+        self.assertGreater(rare[5], common[5])
+        # Even the rarest recipe can still make something small.
+        self.assertGreater(findImpactChances(150)[1], 3)
 
     def testRecipeKeyCanBeReadAgain(self):
         recipe = [["minecraft:stick", "", "inventionmod:invention/abc"], ["", "othermod:a/b", "#minecraft:logs"]]

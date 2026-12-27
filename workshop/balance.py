@@ -19,6 +19,9 @@ impactLevels = {
     4: (10, "changes how you play the game"),
     5: (3, "changes how the server plays the game"),
 }
+# These chances of impact are for a recipe with rarity 0. The rarer the recipe, the more likely a high impact gets, but it
+# stays mostly random. A smaller number here makes rarity matter more. The chance of a material always stays the same.
+rarityForDoubleGrowth = 200
 # A recipe is as rare as its rarest item, plus a little for each other item that is nearly as rare:
 # - A close item has more than 90% of the rarest score. It adds 1/75 of the rarest score.
 # - A middle item has 60% to 90% of the rarest score. It adds 1/150 of the rarest score.
