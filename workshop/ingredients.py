@@ -1,6 +1,6 @@
 """Finds out what matters about the ingredients of a recipe: how rare they are, and how strong."""
 
-from rarity import scoreRecipe
+from rarity import combineScores
 
 inventionPrefix = "inventionmod:invention/"
 # For an earlier invention that was removed, so that its recipe is not known any more.
@@ -11,6 +11,9 @@ strengthNames = [
 ]
 # These values mean that the invention does not have that ability at all.
 emptyValues = [None, 0, "none"]
+# Above this, Minecraft has nothing to compare with.
+highestMinecraftScore = 100
+neighborCount = 3
 
 
 def listFilledSlots(recipe):
@@ -59,14 +62,10 @@ class IngredientBook:
         return self.recipeBook.findById(item.removeprefix(inventionPrefix))
 
     def scoreInvention(self, invention):
-        """An invention is as rare as the recipe that made it."""
-        rolls = self.recipeBook.findRolls(invention["id"])
-        if rolls is not None:
-            return rolls["score"]
+        """An invention is as rare as the recipe that made it, and less rare if the recipe makes many."""
         if invention["isRemoved"]:
             return scoreOfLostRecipe
-        # It is from before inventions had scores.
-        return self.scoreItems(readRecipeKey(invention["recipeKey"]))
+        return self.scoreItems(readRecipeKey(invention["recipeKey"]), invention["definition"]["craftedCount"])
 
     def guessScore(self, item):
         """Items from other mods are not in Minecraft's own list, so Claude guesses once, and that is kept."""
@@ -83,23 +82,53 @@ class IngredientBook:
         score = self.minecraftItems.findScore(item)
         return self.guessScore(item) if score is None else score
 
-    def scoreItems(self, items):
-        return scoreRecipe([self.scoreItem(item) for item in items])
+    def scoreItems(self, items, madeCount=1):
+        return combineScores([self.scoreItem(item) for item in items], madeCount)
+
+    def listRareInventions(self, score):
+        """The earlier inventions that are about as rare, if the score is higher than anything in Minecraft."""
+        if score <= highestMinecraftScore:
+            return []
+        lessRare = []
+        rarer = []
+        for invention in self.recipeBook.listAll():
+            rolls = self.recipeBook.findRolls(invention["id"])
+            if invention["isRemoved"] or rolls is None or rolls["impact"] == "material":
+                continue
+            # The first inventions with dice have no rarity.
+            rarity = rolls.get("rarity", 0)
+            if rarity <= highestMinecraftScore:
+                continue
+            definition = invention["definition"]
+            facts = {
+                "rarity": rarity,
+                "description": definition["description"],
+                "stats": readInventionStats(definition),
+            }
+            if rarity <= score:
+                lessRare.append(facts)
+            else:
+                rarer.append(facts)
+        lessRare.sort(key=lambda facts: facts["rarity"])
+        rarer.sort(key=lambda facts: facts["rarity"])
+        return lessRare[-neighborCount:] + rarer[:neighborCount]
 
     def describe(self, items):
-        """What Claude gets to know about each ingredient."""
+        """What Claude gets to know about each ingredient. The numbers are only for building."""
         descriptions = {}
         for item in items:
             invention = self.findInvention(item)
             if invention is None:
-                stats = self.minecraftItems.findStats(item)
-                if stats:
-                    descriptions[item] = {"stats": stats}
+                descriptions[item] = {
+                    "rarity": round(self.scoreItem(item)),
+                    "stats": self.minecraftItems.findStats(item),
+                }
                 continue
             definition = invention["definition"]
             descriptions[item] = {
                 "earlierInvention": definition["name"],
                 "description": definition["description"],
+                "rarity": round(self.scoreItem(item)),
                 "stats": readInventionStats(definition),
             }
             rolls = self.recipeBook.findRolls(invention["id"])

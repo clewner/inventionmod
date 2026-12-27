@@ -2,8 +2,7 @@
 
 import random
 
-from balance import impactAbovePower, impactLevels, weirdnessLevels
-from rarity import findPower
+from balance import impactLevels, weirdnessLevels
 
 
 def rollLevel(levels):
@@ -12,18 +11,5 @@ def rollLevel(levels):
     return random.choices(names, weights=chances)[0]
 
 
-def limitImpact(impact, power):
-    """Being just a material is always allowed."""
-    if impact == "material":
-        return impact
-    return min(impact, power + impactAbovePower, 5)
-
-
-def rollNumbers(score):
-    power = findPower(score)
-    return {
-        "score": score,
-        "power": power,
-        "weirdness": rollLevel(weirdnessLevels),
-        "impact": limitImpact(rollLevel(impactLevels), power),
-    }
+def rollNumbers():
+    return {"weirdness": rollLevel(weirdnessLevels), "impact": rollLevel(impactLevels)}

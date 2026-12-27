@@ -90,9 +90,10 @@ def readServerFiles():
                 result = recipe["result"]
                 resultItem = result if isinstance(result, str) else result.get("id")
                 # Without an id, the recipe copies an item that is already there.
+                count = 1 if isinstance(result, str) else result.get("count", 1)
                 ingredients = readIngredients(recipe)
                 if resultItem is not None and ingredients:
-                    recipes.setdefault(resultItem, []).append(ingredients)
+                    recipes.setdefault(resultItem, []).append({"count": count, "ingredients": ingredients})
     return recipes, tags
 
 

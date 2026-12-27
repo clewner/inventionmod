@@ -1,4 +1,4 @@
-"""All the numbers that decide how strange, how important and how strong inventions get.
+"""All the numbers that decide how strange, how important and how rare inventions get.
 
 You can change everything here. Start the workshop again afterwards. Inventions that exist already do not change."""
 
@@ -19,37 +19,12 @@ impactLevels = {
     4: (10, "changes how you play the game"),
     5: (3, "changes how the server plays the game"),
 }
-# Impact can be at most this many levels above power. A higher roll drops to the highest level that is allowed.
-impactAbovePower = 1
-
-# The rarity score from which each level of power starts.
-powerLevels = {
-    1: (0, "as strong as wooden or stone things"),
-    2: (15, "as strong as copper or iron things"),
-    3: (40, "as strong as diamond things"),
-    4: (65, "as strong as netherite things"),
-    5: (90, "stronger than anything made of netherite"),
-}
-# The rarest ingredient decides the score of a recipe, and all the others together add at most this much.
-highestBonusForOthers = 10
-
-# The highest numbers that an invention may have at each level of power, from 1 to 5. Normal gear of the same level fits
-# in here, except for the speed of gold. The damage per second is the damage of a hit times the hits per second.
-strongestNumbers = {
-    "attackDamage": [9, 9, 10, 12, 20],
-    "damagePerSecond": [8, 10, 12, 14, 30],
-    "miningSpeed": [4, 7, 9, 10, 15],
-    "durability": [150, 500, 1600, 2500, 5000],
-    "headArmor": [1, 2, 3, 3, 5],
-    "chestArmor": [3, 6, 8, 9, 10],
-    "legsArmor": [2, 5, 6, 7, 9],
-    "feetArmor": [1, 2, 3, 4, 5],
-    "armorToughness": [0, 1, 2, 3, 5],
-    "knockbackResistance": [0, 0, 0.05, 0.1, 0.3],
-}
+# Nine of something are this many points rarer than one of it, and a ninth of it is this many points less rare. So a block
+# of iron is a little rarer than an ingot, and a nugget a little less. Common things add nearly nothing to a rare one.
+pointsForNineTimes = 5
 
 # How hard it is to get one in normal survival, the easiest way, from 0 to 100. Only things that you mine, farm, find,
-# trade or get from a mob are listed here. Whatever is made from other things gets the score of its rarest ingredient.
+# trade or get from a mob are listed here. The workshop works out whatever is made from other things.
 # A score here always wins, so you can also list something that has a recipe. A * stands for any letters, and a full
 # name wins over a name with a *. The names are without "minecraft:".
 rawScores = {
@@ -85,9 +60,9 @@ rawScores = {
          "splash_potion", "emerald", "emerald_ore", "deepslate_emerald_ore", "iron_horse_armor", "golden_horse_armor",
          "iron_nautilus_armor", "golden_nautilus_armor", "*_map", "experience_bottle", "chipped_anvil", "damaged_anvil",
          "enchanted_book", "saddle", "name_tag", "trial_key"],
-    30: ["ender_pearl", "blaze_rod", "obsidian", "crying_obsidian", "*_froglight", "frogspawn", "torchflower*", "pitcher_*",
-         "breeze_rod", "ominous_bottle", "sculk", "sculk_vein", "sculk_sensor", "*music_disc_*", "disc_fragment_5",
-         "*_banner_pattern", "turtle_egg", "sniffer_egg"],
+    30: ["axolotl_bucket", "ender_pearl", "blaze_rod", "obsidian", "crying_obsidian", "*_froglight", "frogspawn",
+         "torchflower*", "pitcher_*", "breeze_rod", "ominous_bottle", "sculk", "sculk_vein", "sculk_sensor", "*music_disc_*",
+         "disc_fragment_5", "*_banner_pattern", "turtle_egg", "sniffer_egg"],
     # Diamonds, and rare or dangerous finds.
     42: ["ghast_tear", "nautilus_shell", "*wet_sponge", "end_stone", "diamond_horse_armor", "diamond_nautilus_armor",
          "sculk_shrieker", "sculk_catalyst", "ominous_trial_key", "*_armor_trim_smithing_template", "skeleton_skull",

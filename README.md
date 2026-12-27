@@ -50,17 +50,18 @@ you how many there are, and waits for your yes, before it starts.
 
 ## How an invention is decided
 
-1. **Rarity.** The workshop scores the recipe from 0 to 100 by how hard its ingredients are to get. The rarest one
-   decides, and the others add up to 10 points. The score sets the **power** from 1 to 5.
-2. **Dice.** They set **weirdness**, how surprising the idea is, and **impact**, how much it matters. Some inventions are
-   just a **material**, for making other things. Impact can be at most one level above power, so only netherite or a
-   nether star can change the game for the whole server.
-3. **Ideas.** Claude thinks of five different ideas that fit. Another question checks how much each one matters, and
+1. **Dice.** They set **weirdness**, how surprising the idea is, and **impact**, how much it matters. Some inventions are
+   just a **material**, for making other things. Every recipe can get every roll.
+2. **Ideas.** Claude thinks of five different ideas that fit. Another question checks how much each one matters, and
    ideas that go too far are replaced. One is picked at random.
-4. **Building.** Claude builds that idea. It knows the exact stats of the ingredients and of Minecraft's normal gear, and
-   the workshop refuses numbers that are too high for the power.
+3. **Rarity.** The workshop scores the recipe by how hard its ingredients are to get. The rarest one counts most, and
+   nine of the same add 5 points. Minecraft's own items go from 0 to 100, and inventions can go higher. This only decides
+   how big the numbers are, such as damage and armor.
+4. **Building.** Claude builds that idea. It gets the exact stats of the ingredients, and of Minecraft's own items that
+   are a little less rare and a little rarer than the recipe, and places its numbers between those. Above 100, it goes
+   on from there and looks at earlier inventions that are about as rare. There is no limit except those of the game itself.
 
-All of these numbers are in `workshop/balance.py`: the chances, the rarity scores and the highest stats. Change them as you
+All of these numbers are in `workshop/balance.py`: the chances and the rarity scores. Change them as you
 like and start the workshop again. Only raw things have a score there, because the workshop works out crafted things from
 their recipes. These two show what comes out of it:
 

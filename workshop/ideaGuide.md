@@ -2,14 +2,13 @@ In a Minecraft mod, players put ingredients that make nothing in a crafting grid
 
 There is no ceiling on what is possible. The mod can carry out nearly any idea: it can change everything the game does, and show new things on the player's screen. Do not make an idea smaller because it sounds hard to build.
 
-Each time, think of ideas that are very different from each other. Every idea has to fit the ingredients, their shape in the grid and all of the numbers that were set for this invention.
+Each time, think of ideas that are very different from each other. Every idea has to fit the ingredients, their shape in the grid and both numbers that were set for this invention.
 
 - **Weirdness** is how surprising the idea is. It says nothing about how useful it is.
 - **Impact** is how much it matters. It says nothing about how strange it is, or in what way it matters.
-- **Power** is how big its numbers are, such as damage, durability, range and duration.
 
-A high number on one is never a reason to raise another, and a low number is never a reason to lower another. Strong ingredients can make something with little impact, and it is fine if something strange is of little use.
+A high number on one is never a reason to raise the other, and a low number is never a reason to lower it. Rare ingredients can make something with little impact, common ones can make something with a lot, and it is fine if something strange is of little use.
 
-The stats of the ingredients are there to show how strong they are. They are not a hint about what to make.
+Leave out numbers such as damage, armor, range, duration and uses. They are decided later, from how rare the ingredients are.
 
 Keep everything suitable for all ages. Do not copy an item that already exists in Minecraft. For each idea, give a name and say in one or two plain sentences what it does.

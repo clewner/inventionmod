@@ -323,14 +323,15 @@ def findProblems(invention):
     problems += findRangeProblem("The length of description", len(invention["description"]), 1, 160)
     problems += findRangeProblem("craftedCount", invention["craftedCount"], 1, 64)
     problems += findRangeProblem("maxStackSize", invention["maxStackSize"], 1, 64)
-    problems += findRangeProblem("durability", invention["durability"], 0, 5000)
-    problems += findRangeProblem("attackDamage", invention["attackDamage"], 0, 20)
-    problems += findRangeProblem("attackSpeed", invention["attackSpeed"], 0.3, 4)
-    problems += findRangeProblem("miningSpeed", invention["miningSpeed"], 1, 15)
-    problems += findRangeProblem("armorPoints", invention["armorPoints"], 0, 10)
+    # These are the limits of the game itself. How strong an invention should be is up to its rarity.
+    problems += findRangeProblem("durability", invention["durability"], 0, 1000000)
+    problems += findRangeProblem("attackDamage", invention["attackDamage"], 0, 2048)
+    problems += findRangeProblem("attackSpeed", invention["attackSpeed"], 0.1, 20)
+    problems += findRangeProblem("miningSpeed", invention["miningSpeed"], 1, 1000000)
+    problems += findRangeProblem("armorPoints", invention["armorPoints"], 0, 30)
     # Inventions from before these existed do not have them.
-    problems += findRangeProblem("armorToughness", invention.get("armorToughness", 0), 0, 5)
-    problems += findRangeProblem("knockbackResistance", invention.get("knockbackResistance", 0), 0, 0.5)
+    problems += findRangeProblem("armorToughness", invention.get("armorToughness", 0), 0, 20)
+    problems += findRangeProblem("knockbackResistance", invention.get("knockbackResistance", 0), 0, 1)
 
     # Inventions from before windows have no storage.
     storageSlots = invention.get("storageSlots", 0)

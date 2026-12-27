@@ -13,8 +13,8 @@ def describeInvention(invention, rolls):
         lines.append("  made before there were dice")
         return "\n".join(lines)
     lines.append(
-        f"  weirdness {rolls['weirdness']}, impact {rolls['impact']}, power {rolls['power']} "
-        f"(rarity {rolls['score']} of 100)"
+        # The first inventions with dice called it a score.
+        f"  weirdness {rolls['weirdness']}, impact {rolls['impact']}, rarity {rolls.get('rarity', rolls.get('score'))}"
     )
     for idea in rolls["ideas"]:
         mark = "picked" if idea == rolls["chosenIdea"] else "other idea"

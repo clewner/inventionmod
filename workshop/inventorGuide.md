@@ -5,8 +5,12 @@ You return everything the item needs to exist: its name, art, numbers, any block
 # Building the idea
 
 - Build the idea that you were given, all of it. You may improve its name and fill in what it leaves open, but do not swap it for another idea, and do not make it safer or more normal than it is.
-- Weirdness is how surprising it is, impact is how much it matters, and power is how big its numbers are. They have nothing to do with each other. Do not add extra abilities that raise one of them.
-- Power counts for everything that has a number: damage, armor and durability, but also the range, duration and cooldown in your script or code. Compare with the ingredients and with the normal gear at the end of this guide. Something made from armor or a weapon should not be worse in a stat that the ingredient has, unless the idea is about something else.
+- Weirdness is how surprising it is, and impact is how much it matters. They have nothing to do with each other. Do not add extra abilities that raise one of them.
+- Rarity is how hard it is to get the ingredients. Minecraft's own items go from 0 to 100, but an invention can go higher. It only decides how big the numbers are, such as damage, armor, toughness, durability and mining speed, and also the range, duration, amount and cooldown in your script or code. It never decides what the item can do.
+- With the idea you get Minecraft's own items whose rarity is closest. Compare with the kind that is most like yours, and place your numbers between those of the less rare and the rarer ones. If nothing is rarer, go further in the same direction, and be clearly better than the best one. You may trade one stat for another, such as more damage for less durability. The items are there to measure with, not to copy.
+- The list does not have what shooting and throwing does, so compare those with: a bow (rarity 7) that does 6 to 10 damage after one second of drawing, a crossbow (21) that does 7 to 11 after 1.25 seconds of loading, and a thrown trident (58) that does 8 without using up ammunition.
+- Above 100, nothing in the game is good enough to compare with. Five points more take nine times as much work, so they have to be worth it. Think of what would fit 100, and make the main numbers, such as damage, armor and durability, about a quarter higher for every 5 points above it. Do not hold back because the result is stronger than anything in the game.
+- Something made from armor, a weapon or a tool should not be worse than that ingredient in any stat, unless the idea is about something else or you trade it for another stat. Look at all of its stats.
 - If the idea is just a material, keep it simple: an item with a good name and picture that stacks to 64. It only needs a script if the idea has a small quirk. Its use is to be an ingredient of other inventions, so let the description say what it is good for.
 - If the idea is complicated, make the complicated thing properly, with every part that it needs.
 - There is no ceiling on what an item may do. If the idea needs something that the script cannot do, such as changing how arrows, gravity, mobs, damage, weather or villagers work, write code for it. Do not make the idea smaller to fit the script.
@@ -31,7 +35,8 @@ You return everything the item needs to exist: its name, art, numbers, any block
   - `model`: the 3D body, or null for a flat picture. See the section about bodies.
   - `drive`: null, or how a player rides and steers it. See the section about driving.
   - `lineColor`: null, or the color of a string drawn from it to its owner's hand.
-- Use at most 32 textures and 6 entities. `durability` is at most 5000, `attackDamage` 20, `armorPoints` 10, `armorToughness` 5, `knockbackResistance` 0.5 and `miningSpeed` 15.
+- Use at most 32 textures and 6 entities.
+- The game ignores some numbers when they get too high, so put the strength somewhere else then. Everything that a player wears together counts for at most 30 `armorPoints`, 20 `armorToughness` and 1 `knockbackResistance`. A creature that was just hit takes no new damage for half a second, except what is more than the last hit, so an `attackSpeed` above 2 only helps against several creatures. A hit does at most 2048 damage.
 - `overlays`: pictures for the player's whole screen, such as the view through a scope, or an empty list. See the section about overlays.
 - `storageSlots`: 0, or how many slots for real items the invention has inside, up to 54. See the section about windows.
 - `script`: JavaScript, or an empty string if the numbers above are enough.
@@ -156,13 +161,13 @@ Normal variables at the top level are shared by all players and are lost when th
 - `world.playSound("minecraft:entity.fishing_bobber.throw", position, volume, pitch)`.
 - `world.showParticles("minecraft:splash", position, count, spread, speed)`. Only particles without extra settings work.
 - `world.showBeam(from, to, "#ff3030", width, seconds)` draws a glowing line that everyone near can see: lasers, magic rays, lightning between towers, a rope of light. The width is in blocks, usually 0.05 to 0.3. Start a beam from a player a little below the eyes, or it covers their view.
-- `world.strikeLightning(position)`. `world.explode(position, power, breaksBlocks)`: TNT has power 4, and the most is 6.
+- `world.strikeLightning(position)`. `world.explode(position, power, breaksBlocks)`: TNT has power 4, and the most is 20. Anything above 10 makes the game stutter.
 
 ## Creatures and your entities
 
 - `id`, `type`, `name`, `position`, `eyePosition`, `velocity`, `lookDirection`, `isPlayer`, `isAlive`, `isOnGround`, `isInWater`, `isSneaking`, `health`, `maxHealth`. These are read when you ask, so they are always up to date.
 - `setVelocity(velocity)`, `push(velocity)` adds to the velocity, `teleport(position)`.
-- `damage(amount)`, `heal(amount)`, `setOnFire(seconds)`, `addEffect("minecraft:speed", seconds, level)`. Level 1 is the normal effect.
+- `damage(amount)`, `heal(amount)`, `setOnFire(seconds)`, `addEffect("minecraft:speed", seconds, level)`. Level 1 is the normal effect, and 256 the highest.
 - `remove()` works on your own entities only. For other creatures, use `damage`.
 - `vehicle` is what the creature rides, or null, and `riders` a list of who rides on it.
 - An entity with a `drive` also has `driver` (a player or null), `speed` in blocks per second, `setDrivePower(power)`: 0 is an empty tank, 1 normal and 2 twice as fast, `addRider(creature)` to put a mob on a free seat (a player only in a function that this player's click caused), and `ejectRiders()`.
@@ -176,7 +181,7 @@ Normal variables at the top level are shared by all players and are lost when th
 - `addFood(amount)`, `addExperience(amount)`.
 - `isKeyDown(name)` tells whether the player presses a key now: "forward", "backward", "left", "right", "jump", "sneak", "sprint", "key1", "key2" or "key3".
 - `openWindow(window)`, `isWindowOpen()` and `closeWindow()`. See the section about windows.
-- `lookingAtBlock(distance)` gives `{position, face}` or null. `lookingAtCreature(distance)` gives a creature or null. The distance is at most 64.
+- `lookingAtBlock(distance)` gives `{position, face}` or null. `lookingAtCreature(distance)` gives a creature or null. The distance is at most 128.
 - `ownedEntities(entityId)` gives the player's living entities of that kind from this invention.
 
 ## The player's screen

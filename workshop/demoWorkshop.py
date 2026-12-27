@@ -27,7 +27,7 @@ class DemoInventor:
     def guessScore(self, item):
         return 20
 
-    def build(self, recipe, ingredients, rolls):
+    def build(self, recipe, ingredients, rolls, rareInventions):
         time.sleep(2)
         if any("minecraft:rotten_flesh" in row for row in recipe):
             raise RuntimeError("Nobody wants this.")

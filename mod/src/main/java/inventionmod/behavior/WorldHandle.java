@@ -47,6 +47,7 @@ import inventionmod.visual.Visuals;
 class WorldHandle {
 	private static final double FARTHEST_REACH = 128;
 	private static final int MOST_ENTITIES_PER_PLAYER = 32;
+	private static final double STRONGEST_EXPLOSION = 20;
 
 	private final Behavior behavior;
 	private final ServerLevel level;
@@ -259,7 +260,7 @@ class WorldHandle {
 
 	private Object explode(ScriptArguments arguments) {
 		Vec3 position = readNearPosition(arguments, 0);
-		float power = (float) arguments.numberBetween(1, 0, 6);
+		float power = (float) arguments.numberBetween(1, 0, STRONGEST_EXPLOSION);
 		boolean mayBreakBlocks = arguments.isTrue(2) && mayChange(BlockPos.containing(position));
 		level.explode(player, position.x, position.y, position.z, power,
 				mayBreakBlocks ? Level.ExplosionInteraction.TNT : Level.ExplosionInteraction.NONE);

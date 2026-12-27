@@ -1,17 +1,20 @@
-"""Works out how rare a recipe is, from 0 to 100. The scores of raw things are in balance.py."""
+"""Works out how rare things are. Minecraft's own items go from 0 to 100, and inventions can go higher.
+
+The scores of raw things are in balance.py."""
 
 import fnmatch
 import json
+import math
 from pathlib import Path
 
-from balance import highestBonusForOthers, powerLevels, rawScores
+from balance import pointsForNineTimes, rawScores
 
 itemsFile = Path(__file__).with_name("minecraftItems.json")
 minecraftPrefix = "minecraft:"
 
 
-class ScoreProblem(Exception):
-    pass
+# Smaller steps than this are only rounding.
+smallestChange = 0.01
 
 
 def findRawScore(shortName):
@@ -29,12 +32,14 @@ def findRawScore(shortName):
     return bestScore
 
 
-def findPower(score):
-    power = 1
-    for level, (lowestScore, meaning) in powerLevels.items():
-        if score >= lowestScore:
-            power = level
-    return power
+def combineScores(ingredientScores, madeCount=1):
+    """How rare one thing is, if this many are made from these ingredients.
+
+    Every score stands for an amount of work, and nine times the work is a few points more. Adding up the work instead of
+    the points means that a long row of crafting steps never makes something rarer than what went into it. There is no
+    highest score."""
+    work = sum(9 ** (score / pointsForNineTimes) for score in ingredientScores)
+    return max(0, pointsForNineTimes * math.log(work / madeCount, 9))
 
 
 class MinecraftItems:
@@ -64,11 +69,11 @@ class MinecraftItems:
     def scoreCrafted(self, item, scores):
         """The score of the easiest way to make it, or None if that is not known yet."""
         possibleScores = []
-        for ingredients in self.items[item]["recipes"]:
-            ingredientScores = [self.scoreCheapest(ingredient, scores) for ingredient in ingredients]
+        for recipe in self.items[item]["recipes"]:
+            ingredientScores = [self.scoreCheapest(ingredient, scores) for ingredient in recipe["ingredients"]]
             if None not in ingredientScores:
-                possibleScores.append(max(ingredientScores))
-        return min(possibleScores) if possibleScores else None
+                possibleScores.append(combineScores(ingredientScores, recipe["count"]))
+        return min(100, *possibleScores) if possibleScores else None
 
     def makeScores(self):
         rawItems = {}
@@ -86,7 +91,8 @@ class MinecraftItems:
                 if item in rawItems:
                     continue
                 score = self.scoreCrafted(item, scores)
-                if score is not None and score != scores.get(item):
+                isNew = item not in scores
+                if score is not None and (isNew or score < scores[item] - smallestChange):
                     scores[item] = score
                     hasChanged = True
         return scores
@@ -102,21 +108,9 @@ class MinecraftItems:
         return self.items.get(name, {}).get("stats", {})
 
 
-def scoreRecipe(ingredientScores):
-    """The rarest ingredient decides. The others add a little, and more if they are nearly as rare."""
-    sortedScores = sorted(ingredientScores, reverse=True)
-    rarest = sortedScores[0]
-    if rarest == 0:
-        return 0
-    others = sum(sortedScores[1:]) / rarest
-    # There can be 8 others.
-    bonus = highestBonusForOthers * others / 8
-    return min(100, round(rarest + bonus))
-
-
 if __name__ == "__main__":
     # Shows the score of every item, so that you can look for one that feels wrong.
     minecraftItems = MinecraftItems()
     for item, score in sorted(minecraftItems.scores.items(), key=lambda entry: (entry[1], entry[0])):
-        print(f"{score:3}  power {findPower(score)}  {item.removeprefix(minecraftPrefix)}")
+        print(f"{score:5.1f}  {item.removeprefix(minecraftPrefix)}")
     print("Without a score:", ", ".join(minecraftItems.listUnscored()) or "none")

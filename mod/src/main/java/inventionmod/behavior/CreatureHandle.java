@@ -39,6 +39,11 @@ import inventionmod.window.Windows;
 class CreatureHandle {
 	private static final double FASTEST_SPEED = 4;
 	private static final double FARTHEST_TELEPORT = 128;
+	private static final double FARTHEST_VIEW = 128;
+	// The game itself does not go higher than these.
+	private static final double MOST_DAMAGE = 2048;
+	private static final double MOST_HEALTH = 1024;
+	private static final int HIGHEST_EFFECT_LEVEL = 256;
 	private static final double FARTHEST_RIDER = 16;
 
 	private final Behavior behavior;
@@ -122,7 +127,7 @@ class CreatureHandle {
 		handle.addValue("health", () -> entity instanceof LivingEntity creature ? creature.getHealth() : 0);
 		handle.addValue("maxHealth", () -> entity instanceof LivingEntity creature ? creature.getMaxHealth() : 0);
 		handle.addFunction("damage", arguments -> {
-			float amount = (float) arguments.numberBetween(0, 0, 100);
+			float amount = (float) arguments.numberBetween(0, 0, MOST_DAMAGE);
 			ServerLevel level = behavior.level();
 			Player player = behavior.player();
 			boolean isAnotherPlayer = entity instanceof Player && player != null && entity != player;
@@ -134,18 +139,18 @@ class CreatureHandle {
 		});
 		handle.addFunction("heal", arguments -> {
 			if (entity instanceof LivingEntity creature) {
-				creature.heal((float) arguments.numberBetween(0, 0, 100));
+				creature.heal((float) arguments.numberBetween(0, 0, MOST_HEALTH));
 			}
 			return null;
 		});
 		handle.addFunction("setOnFire", arguments -> {
-			entity.igniteForSeconds((float) arguments.numberBetween(0, 0, 60));
+			entity.igniteForSeconds((float) arguments.numberBetween(0, 0, 3600));
 			return null;
 		});
 		handle.addFunction("addEffect", arguments -> {
 			Holder<MobEffect> effect = GameLookup.find(BuiltInRegistries.MOB_EFFECT, "effect", arguments.text(0));
 			int ticks = (int) (arguments.numberBetween(1, 0, 3600) * 20);
-			int level = arguments.has(2) ? arguments.integerBetween(2, 1, 10) : 1;
+			int level = arguments.has(2) ? arguments.integerBetween(2, 1, HIGHEST_EFFECT_LEVEL) : 1;
 			if (entity instanceof LivingEntity creature) {
 				creature.addEffect(new MobEffectInstance(effect, ticks, level - 1), behavior.player());
 			}
@@ -235,7 +240,7 @@ class CreatureHandle {
 			return null;
 		});
 		handle.addFunction("addExperience", arguments -> {
-			player.giveExperiencePoints(arguments.integerBetween(0, 0, 1000));
+			player.giveExperiencePoints(arguments.integerBetween(0, 0, 100_000));
 			return null;
 		});
 		handle.addFunction("isKeyDown", arguments -> PlayerKeys.isPressing(player, arguments.text(0)));
@@ -258,7 +263,7 @@ class CreatureHandle {
 	}
 
 	private Object lookingAtBlock(ServerPlayer player, ScriptArguments arguments) {
-		BlockHitResult hit = findBlockInView(player, arguments.numberBetween(0, 0, 64));
+		BlockHitResult hit = findBlockInView(player, arguments.numberBetween(0, 0, FARTHEST_VIEW));
 		if (hit.getType() == HitResult.Type.MISS) {
 			return null;
 		}
@@ -270,7 +275,7 @@ class CreatureHandle {
 	}
 
 	private Object lookingAtCreature(ServerPlayer player, ScriptArguments arguments) {
-		double distance = arguments.numberBetween(0, 0, 64);
+		double distance = arguments.numberBetween(0, 0, FARTHEST_VIEW);
 		Vec3 start = player.getEyePosition();
 		Vec3 end = findBlockInView(player, distance).getLocation();
 		AABB searchArea = new AABB(start, end).inflate(1);

@@ -8,7 +8,7 @@ from pathlib import Path
 import anthropic
 
 from artRenderer import overlaysAsBase64, sheetAsBase64
-from balance import impactLevels, powerLevels, weirdnessLevels
+from balance import impactLevels, weirdnessLevels
 from bodyRenderer import bodiesAsBase64, hasBodies
 from codeLab import CodeLabProblem
 from inventionFormat import (
@@ -21,7 +21,7 @@ from inventionFormat import (
     scoreSchema,
 )
 from rarity import MinecraftItems
-from strength import describeGear, findStrengthProblems, listLimits
+from strength import describeSimilarItems
 
 modelName = "claude-opus-5-6"
 highestAttemptCount = 3
@@ -31,10 +31,6 @@ ideaCount = 5
 highestThinkingCount = 3
 guideText = Path(__file__).with_name("inventorGuide.md").read_text(encoding="utf-8")
 ideaGuideText = Path(__file__).with_name("ideaGuide.md").read_text(encoding="utf-8")
-gearText = (
-    "\n# Normal gear\n\nThese are the exact stats of Minecraft's own weapons, tools and armor, in the same units as the "
-    "fields above. Use them only to measure how strong your invention is. They are not a list of ideas.\n\n"
-)
 
 codeTools = [
     {
@@ -111,7 +107,7 @@ overlayReviewText = (
 
 impactJudgeText = (
     "You judge ideas for items in a Minecraft mod. For each idea, say how much it matters, by itself and not compared to "
-    "the other ideas. How strange or how strong it is does not count, only how much it matters. These are the levels:\n\n"
+    "the other ideas. How strange it is does not count, only how much it matters. These are the levels:\n\n"
     + "\n".join(f"- {level}: {meaning}" for level, (chance, meaning) in impactLevels.items())
 )
 scoreJudgeText = (
@@ -163,6 +159,16 @@ def isImpactTooHigh(foundImpact, wantedImpact):
     return int(foundImpact) > int(wantedImpact)
 
 
+def hideNumbers(ingredients):
+    """An idea should not depend on numbers, so this leaves only what earlier inventions are."""
+    descriptions = {}
+    for item, facts in ingredients.items():
+        otherFacts = {name: value for name, value in facts.items() if name not in ["rarity", "stats"]}
+        if otherFacts:
+            descriptions[item] = otherFacts
+    return descriptions
+
+
 def describeRecipe(recipe, ingredients):
     text = (
         "A player put these items in the crafting grid, and no recipe exists for them. "
@@ -177,12 +183,10 @@ def describeRecipe(recipe, ingredients):
 def describeRolls(rolls):
     weirdness = weirdnessLevels[rolls["weirdness"]][1]
     impact = impactLevels[rolls["impact"]][1]
-    power = powerLevels[rolls["power"]][1]
     return (
-        "These numbers were set for this invention. Weirdness goes from 1 to 6, and impact and power from 1 to 5.\n\n"
+        "These numbers were set for this invention. Weirdness goes from 1 to 6, and impact from 1 to 5.\n\n"
         f"- Weirdness {rolls['weirdness']}: {weirdness}.\n"
-        f"- Impact {rolls['impact']}: {impact}.\n"
-        f"- Power {rolls['power']}: {power}."
+        f"- Impact {rolls['impact']}: {impact}."
     )
 
 
@@ -195,13 +199,13 @@ class Inventor:
     def __init__(self, codeLab=None):
         self.client = anthropic.Anthropic()
         self.codeLab = codeLab
+        self.minecraftItems = MinecraftItems()
         self.guideText = self.makeGuideText()
 
     def makeGuideText(self):
-        text = guideText + gearText + describeGear(MinecraftItems()) + "\n"
         if self.codeLab is None:
-            text += "\n# No code\n\n" + noCodeText + "\n"
-        return text
+            return guideText + "\n# No code\n\n" + noCodeText + "\n"
+        return guideText
 
     def useTool(self, name, details):
         try:
@@ -286,13 +290,10 @@ class Inventor:
             invention["compiledCode"] = compiledCode
         return problems
 
-    def askUntilUsable(self, messages, power=None):
-        """With a power, the numbers have to fit to it as well."""
+    def askUntilUsable(self, messages):
         for attempt in range(highestAttemptCount):
             invention = self.askClaude(messages, inventionSchema)
             problems = findProblems(invention) + self.compileCode(invention)
-            if power is not None:
-                problems += findStrengthProblems(invention, power)
             if not problems:
                 return invention
             problemList = "\n".join(f"- {problem}" for problem in problems)
@@ -366,7 +367,7 @@ class Inventor:
         messages = [{
             "role": "user",
             "content": (
-                f"{describeRecipe(recipe, ingredients)}\n\n{describeRolls(rolls)}\n\n"
+                f"{describeRecipe(recipe, hideNumbers(ingredients))}\n\n{describeRolls(rolls)}\n\n"
                 f"Think of {ideaCount} ideas that are very different from each other."
             ),
         }]
@@ -403,19 +404,27 @@ class Inventor:
         score = self.askShortQuestion(messages, scoreSchema, scoreJudgeText)["score"]
         return max(0, min(100, score))
 
-    def build(self, recipe, ingredients, rolls):
+    def build(self, recipe, ingredients, rolls, rareInventions):
         """Makes the idea that was picked into something the game can load."""
         idea = rolls["chosenIdea"]
+        rareInventionsText = ""
+        if rareInventions:
+            rareInventionsText = (
+                "\n\nThese are earlier inventions that are about as rare. Your numbers should fit between them too:\n\n"
+                f"{json.dumps(rareInventions, indent=2)}"
+            )
         messages = [{
             "role": "user",
             "content": (
                 f"{describeRecipe(recipe, ingredients)}\n\n{describeRolls(rolls)}\n\n"
                 f"This is the idea that was picked for it:\n\n{idea['name']}: {idea['whatItDoes']}\n\n"
-                "Build this idea, and fill in what it leaves open so that it fits to all three numbers. At this power, "
-                f"these are the highest numbers it can have: {json.dumps(listLimits(rolls['power']))}"
+                "Build this idea, and fill in what it leaves open.\n\n"
+                f"This recipe has rarity {rolls['rarity']}. That decides how big its numbers are, and nothing "
+                "else. These are Minecraft's own items whose rarity is closest, for each kind of thing:\n\n"
+                f"{describeSimilarItems(self.minecraftItems, rolls['rarity'])}{rareInventionsText}"
             ),
         }]
-        invention = self.askUntilUsable(messages, rolls["power"])
+        invention = self.askUntilUsable(messages)
 
         # The invention is already usable here, so trouble with the art review must not lose it.
         try:
