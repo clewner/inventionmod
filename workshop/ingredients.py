@@ -1,5 +1,6 @@
 """Finds out what matters about the ingredients of a recipe: how rare they are, and how strong."""
 
+from balance import rememberedIdeaCount
 from rarity import combineScores
 from recipe import listFilledSlots, readRecipeKey
 
@@ -113,6 +114,15 @@ class IngredientBook:
         lessRare.sort(key=lambda facts: facts["rarity"])
         rarer.sort(key=lambda facts: facts["rarity"])
         return lessRare[-neighborCount:] + rarer[:neighborCount]
+
+    def listEarlierIdeas(self):
+        """What the latest inventions do, so that a new idea does not repeat one of them."""
+        ideas = []
+        for invention in self.recipeBook.listAll():
+            rolls = self.recipeBook.findRolls(invention["id"])
+            description = invention["definition"]["description"] if rolls is None else rolls["chosenIdea"]["whatItDoes"]
+            ideas.append({"name": invention["definition"]["name"], "whatItDoes": description})
+        return ideas[-rememberedIdeaCount:]
 
     def describeRelatives(self, relatives):
         """What Claude gets to know about similar recipes, to decide if the new one belongs with them."""

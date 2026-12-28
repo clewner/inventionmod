@@ -60,7 +60,8 @@ you how many there are, and waits for your yes, before it starts.
    rarer ones get a high impact a bit more often. If the dice say material, Claude first checks that the recipe makes
    sense as one. If it does not, the impact becomes 1.
 3. **Ideas.** Claude thinks of five different ideas that fit. Another question checks how much each one matters, and
-   ideas that go too far are replaced. One is picked at random.
+   ideas that go too far are replaced. So are ideas that repeat one of the latest 60 inventions. Claude does not see those
+   while it thinks, because they would lead it to the same places. One of the five is picked at random.
 4. **Rarity.** The workshop scores the recipe by how hard its ingredients are to get. The rarest one sets the score,
    and others that are nearly as rare add a little. If the recipe makes several things, they share what was added. If
    two ingredients are about as rare, the score also changes by up to 5% at random, and stays that way. Minecraft's own

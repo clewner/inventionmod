@@ -9,7 +9,7 @@ weirdnessLevels = {
     3: (24, "as odd as Minecraft's odd items"),
     4: (12, "odder than anything in Minecraft"),
     5: (6, "hard to explain to a friend"),
-    6: (3, "out of this world"),
+    6: (3, "something nobody else would think of"),
 }
 impactLevels = {
     "material": (15, "just a material: an ingredient for making other things, with little or no use of its own"),
@@ -17,7 +17,7 @@ impactLevels = {
     2: (40, "has some use cases"),
     3: (22, "more broadly useful"),
     4: (10, "changes how you play the game"),
-    5: (3, "changes how the server plays the game"),
+    5: (3, "as big a deal as anything in the game"),
 }
 # If the dice say material but Claude thinks that the recipe does not make sense as one, the impact becomes 1.
 # These chances of impact are for a recipe with rarity 0. The rarer the recipe, the more likely a high impact gets, but it
@@ -42,6 +42,8 @@ luckItemPercent = 75
 lowestSimilarity = 0.45
 closestInventionCount = 5
 closestMinecraftCount = 3
+# A new idea that is too much like one of this many latest inventions is replaced by another one.
+rememberedIdeaCount = 60
 # If someone is inventing a recipe at the moment that is at least this similar, the new one waits until that is done.
 similarityToWaitFor = 0.59
 

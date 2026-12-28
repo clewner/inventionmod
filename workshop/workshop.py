@@ -138,7 +138,9 @@ def createWorkshop(
                 isRolledMaterial = rolls["impact"] == "material" and "impact" not in choices
                 if isRolledMaterial and not inventor.makesSenseAsMaterial(recipe, ingredients):
                     rolls["impact"] = lowestImpact
-                rolls["ideas"], rolls["chosenIdea"] = inventor.findIdea(recipe, ingredients, rolls)
+                rolls["ideas"], rolls["chosenIdea"] = inventor.findIdea(
+                    recipe, ingredients, rolls, ingredientBook.listEarlierIdeas()
+                )
             rareInventions = ingredientBook.listRareInventions(rolls["rarity"])
             definition = inventor.build(recipe, ingredients, rolls, rareInventions, relative, library)
             definition["craftedCount"] = min(definition["craftedCount"], rolls["highestCount"])

@@ -20,6 +20,7 @@ from inventionFormat import (
     materialSchema,
     newBodiesSchema,
     relationSchema,
+    repeatsSchema,
     scoreSchema,
 )
 from library import searchTool
@@ -115,6 +116,13 @@ impactJudgeText = (
     "You judge ideas for items in a Minecraft mod. For each idea, say how much it matters, by itself and not compared to "
     "the other ideas. How strange it is does not count, only how much it matters. These are the levels:\n\n"
     + "\n".join(f"- {level}: {meaning}" for level, (chance, meaning) in impactLevels.items())
+)
+repeatJudgeText = (
+    "You compare new ideas for items in a Minecraft mod with the ideas behind items that exist already. For each new idea, "
+    "say if it is a repeat: a player who has the existing item would feel that this is the same invention again, in "
+    "another shape or with another story around it. Look at what the item really does and what the player does with it. "
+    "Two ideas are not repeats only because they are the same kind of item, such as two weapons, or have the same theme. "
+    "Give one answer for each new idea, in the same order."
 )
 materialJudgeText = (
     "In a Minecraft mod, players put items that make nothing in a crafting grid, and get a new item. Some new items are "
@@ -448,7 +456,21 @@ class Inventor:
         messages = [{"role": "user", "content": content}]
         return self.askShortQuestion(messages, materialSchema, materialJudgeText)["makesSense"]
 
-    def findIdea(self, recipe, ingredients, rolls):
+    def judgeRepeats(self, ideas, earlierIdeas):
+        """Claude does not see the earlier ideas while it thinks of new ones, because they would lead it to the same places."""
+        if not earlierIdeas:
+            return [False for idea in ideas]
+        newIdeas = [{"name": idea["name"], "whatItDoes": idea["whatItDoes"]} for idea in ideas]
+        content = (
+            f"Existing items:\n\n{json.dumps(earlierIdeas, indent=2)}\n\nNew ideas:\n\n{json.dumps(newIdeas, indent=2)}"
+        )
+        messages = [{"role": "user", "content": content}]
+        answers = self.askShortQuestion(messages, repeatsSchema, repeatJudgeText)["isRepeat"]
+        if len(answers) != len(ideas):
+            raise InventingFailed("Not every idea was compared.")
+        return answers
+
+    def findIdea(self, recipe, ingredients, rolls, earlierIdeas):
         """Thinks of several ideas, and picks one of them at random. Returns all of them, and the one it picked."""
         messages = [{
             "role": "user",
@@ -464,10 +486,15 @@ class Inventor:
             if not newIdeas:
                 raise InventingFailed("Claude had no ideas.")
             unfitNames = []
-            for idea, impact in zip(newIdeas, self.judgeImpacts(newIdeas)):
+            repeatNames = []
+            impacts = self.judgeImpacts(newIdeas)
+            repeats = self.judgeRepeats(newIdeas, earlierIdeas)
+            for idea, impact, isRepeat in zip(newIdeas, impacts, repeats):
                 idea["impact"] = impact
                 if isImpactTooHigh(impact, rolls["impact"]):
                     unfitNames.append(idea["name"])
+                elif isRepeat:
+                    repeatNames.append(idea["name"])
                 else:
                     fittingIdeas.append(idea)
             if len(fittingIdeas) == ideaCount:
@@ -475,13 +502,14 @@ class Inventor:
             messages.append({
                 "role": "user",
                 "content": (
-                    f"These do not have impact {rolls['impact']}: {', '.join(unfitNames) or 'none'}. Think of "
+                    f"These do not have impact {rolls['impact']}: {', '.join(unfitNames) or 'none'}. "
+                    f"These are too much like items that exist already: {', '.join(repeatNames) or 'none'}. Think of "
                     f"{ideaCount - len(fittingIdeas)} completely different ideas to replace them. Return only the new "
                     "ones. All the numbers stay the same."
                 ),
             })
 
-        # An idea that matters too much is still better than no invention at all.
+        # An idea that does not fit well is still better than no invention at all.
         ideas = fittingIdeas or newIdeas
         return ideas, random.choice(ideas)
 

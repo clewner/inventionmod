@@ -86,7 +86,7 @@ class FakeInventor:
     def judgeImpact(self, idea):
         return "2"
 
-    def findIdea(self, recipe, ingredients, rolls):
+    def findIdea(self, recipe, ingredients, rolls, earlierIdeas):
         self.ingredients = ingredients
         idea = {"name": "Paddle", "whatItDoes": "It paddles."}
         return [idea], idea
@@ -479,12 +479,31 @@ class CodeInventorTest(unittest.TestCase):
             self.makeTextAnswer({"impacts": ["2", "1"]}),
         ]
         rolls = {"rarity": 20, "weirdness": 3, "impact": 2}
-        ideas, chosenIdea = self.inventor.findIdea(planksAndStick, {}, rolls)
+        ideas, chosenIdea = self.inventor.findIdea(planksAndStick, {}, rolls, [])
         self.assertEqual(["First 0", "First 2", "First 4", "New 0", "New 1"], [idea["name"] for idea in ideas])
         self.assertIn(chosenIdea, ideas)
         self.assertIn("First 1, First 3", self.questions[2]["content"])
         # The judge must not know what was wanted.
         self.assertNotIn("weirdness", str(self.questions[1]).lower())
+
+    def testRepeatedIdeasAreReplaced(self):
+        firstIdeas = [{"name": f"First {number}", "whatItDoes": "Something."} for number in range(5)]
+        self.answers = [
+            self.makeTextAnswer({"ideas": firstIdeas}),
+            self.makeTextAnswer({"impacts": ["2"] * 5}),
+            self.makeTextAnswer({"isRepeat": [False, True, False, False, False]}),
+            self.makeTextAnswer({"ideas": [{"name": "New", "whatItDoes": "Something else."}]}),
+            self.makeTextAnswer({"impacts": ["2"]}),
+            self.makeTextAnswer({"isRepeat": [False]}),
+        ]
+        rolls = {"rarity": 20, "weirdness": 3, "impact": 2}
+        earlierIdeas = [{"name": "Old Hammer", "whatItDoes": "Digs."}]
+        ideas, chosenIdea = self.inventor.findIdea(planksAndStick, {}, rolls, earlierIdeas)
+        self.assertEqual(["First 0", "First 2", "First 3", "First 4", "New"], [idea["name"] for idea in ideas])
+        # The earlier ideas are only for the judge. Claude would think in the same direction if it saw them.
+        self.assertNotIn("Old Hammer", str(self.questions[0]) + str(self.questions[3]))
+        self.assertIn("Old Hammer", str(self.questions[2]))
+        self.assertIn("First 1", self.questions[3]["content"])
 
     def testNumbersAreOnlyForBuilding(self):
         ingredients = {"minecraft:diamond": {"rarity": 50, "stats": {}}, "inventionmod:invention/abc": {

@@ -1,8 +1,8 @@
-In a Minecraft mod, players put ingredients that make nothing in a crafting grid, and you decide what they make. Your invention becomes permanent: every player with the mod who uses that recipe gets it from then on. The result can be an item, tool, food, armor, block, creature, vehicle or anything else.
+In a Minecraft mod, players put ingredients that make nothing in a crafting grid, and you decide what they make. Your invention becomes permanent: every player with the mod who uses that recipe gets it from then on. It can be any kind of thing.
 
-There is no ceiling on what is possible. The mod can carry out nearly any idea: it can change everything the game does, and show new things on the player's screen. Do not make an idea smaller because it sounds hard to build.
+There is no ceiling on what is possible, and the mod can carry out nearly any idea. Do not make an idea smaller because it sounds hard to build.
 
-Each time, think of ideas that are very different from each other. Every idea has to fit the ingredients, their shape in the grid and both numbers that were set for this invention.
+Each time, think of ideas that are very different from each other. Every idea has to fit the ingredients, their shape in the grid and both numbers that were set for this invention. Let these ingredients lead you: if an idea would suit a completely different recipe just as well, think of another one.
 
 - **Weirdness** is how surprising the idea is. It says nothing about how useful it is.
 - **Impact** is how much it matters. It says nothing about how strange it is, or in what way it matters.

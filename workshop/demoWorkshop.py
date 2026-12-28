@@ -32,7 +32,7 @@ class DemoInventor:
     def makesSenseAsMaterial(self, recipe, ingredients):
         return True
 
-    def findIdea(self, recipe, ingredients, rolls):
+    def findIdea(self, recipe, ingredients, rolls, earlierIdeas):
         print("The dice say:", rolls, flush=True)
         idea = {"name": "Demo", "whatItDoes": "The demo always makes the same things."}
         return [idea], idea

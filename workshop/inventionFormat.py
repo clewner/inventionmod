@@ -159,6 +159,7 @@ relationSchema = makeObject({
 })
 impactNames = [str(level) for level in impactLevels]
 impactsSchema = makeObject({"impacts": {"type": "array", "items": {"type": "string", "enum": impactNames}}})
+repeatsSchema = makeObject({"isRepeat": {"type": "array", "items": boolean}})
 materialSchema = makeObject({"makesSense": boolean})
 scoreSchema = makeObject({"score": integer})
 
